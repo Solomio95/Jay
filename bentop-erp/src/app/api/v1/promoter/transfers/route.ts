@@ -5,6 +5,7 @@ import { getAllowedPromoterLocationIds, assertPromoterLocationAllowed } from "@/
 import { promoterTransferRequestSchema } from "@/lib/validators/promoter";
 import { generateTransferNumber } from "@/lib/utils";
 import { handleApiError } from "@/lib/api-error";
+import { reserveStock } from "@/lib/inventory/reservation";
 
 export async function POST(request: Request) {
   try {
@@ -131,12 +132,13 @@ export async function POST(request: Request) {
         },
       });
 
-      if (aggregate) {
-        await tx.stockLevel.update({
-          where: { id: aggregate.id },
-          data: { quantityReserved: { increment: data.quantity } },
-        });
-      }
+      // Atomic check-and-hold; the read above only gives a friendly early error.
+      await reserveStock(tx, {
+        productVariantId: data.productVariantId,
+        locationId: data.fromLocationId,
+        quantity: data.quantity,
+        itemLabel: variant.sku,
+      });
 
       const escalatesAt = new Date(Date.now() + 4 * 60 * 60 * 1000);
       const notificationBody = `${user.name} requested ${data.quantity} unit(s) of ${variant.sku} from ${fromLocation.name} to ${toLocation.name}.`;

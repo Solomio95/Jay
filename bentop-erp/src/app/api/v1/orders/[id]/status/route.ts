@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { orderStatusUpdateSchema } from "@/lib/validators/sales";
 import { handleApiError } from "@/lib/api-error";
+import { mergeRequestedQuantities, releaseStock, reserveStock } from "@/lib/inventory/reservation";
 
 // Allowed transitions. Terminal states (DELIVERED, CANCELLED, RETURNED) can't exit
 // except DELIVERED → RETURNED.
@@ -48,7 +49,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   
     const order = await prisma.order.findUnique({
       where: { id },
-      include: { items: true },
+      include: { items: { include: { productVariant: { select: { sku: true } } } } },
     });
     if (!order) {
       return Response.json({ error: { code: "NOT_FOUND", message: "Order not found" } }, { status: 404 });
@@ -87,44 +88,27 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const locationId = order.locationId;
   
     const result = await prisma.$transaction(async (tx) => {
+      // Claim the transition first. If another request (e.g. a double click)
+      // already moved this order on, stop before touching any stock.
+      const claimed = await tx.order.updateMany({
+        where: { id, status: fromStatus },
+        data: { status: toStatus },
+      });
+      if (claimed.count === 0) {
+        throw new Error("STATUS_CHANGED:This order was updated by someone else. Refresh and try again.");
+      }
+
       // Side effects per transition
       if (fromStatus === "DRAFT" && toStatus === "CONFIRMED") {
-        // Reserve stock
-        for (const item of order.items) {
-          const available = await tx.stockLevel.aggregate({
-            where: {
-              productVariantId: item.productVariantId,
-              locationId,
-              batchId: { not: null },
-            },
-            _sum: { quantityOnHand: true },
+        // Reserve stock (atomic check-and-hold per SKU; same-SKU lines combined)
+        const skuById = new Map(order.items.map((i) => [i.productVariantId, i.productVariant.sku]));
+        for (const [productVariantId, quantity] of mergeRequestedQuantities(order.items)) {
+          await reserveStock(tx, {
+            productVariantId,
+            locationId,
+            quantity,
+            itemLabel: skuById.get(productVariantId) ?? productVariantId,
           });
-          const aggregate = await tx.stockLevel.findFirst({
-            where: { productVariantId: item.productVariantId, locationId, batchId: null },
-          });
-          const onHand = available._sum.quantityOnHand ?? 0;
-          const reserved = aggregate?.quantityReserved ?? 0;
-          if (onHand - reserved < item.quantity) {
-            throw new Error(
-              `INSUFFICIENT_STOCK:Only ${onHand - reserved} available for variant ${item.productVariantId}, requested ${item.quantity}`
-            );
-          }
-          if (aggregate) {
-            await tx.stockLevel.update({
-              where: { id: aggregate.id },
-              data: { quantityReserved: { increment: item.quantity } },
-            });
-          } else {
-            await tx.stockLevel.create({
-              data: {
-                productVariantId: item.productVariantId,
-                locationId,
-                batchId: null,
-                quantityOnHand: 0,
-                quantityReserved: item.quantity,
-              },
-            });
-          }
         }
       }
   
@@ -203,15 +187,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   
         if (reservationActive) {
           for (const item of order.items) {
-            const aggregate = await tx.stockLevel.findFirst({
-              where: { productVariantId: item.productVariantId, locationId, batchId: null },
+            await releaseStock(tx, {
+              productVariantId: item.productVariantId,
+              locationId,
+              quantity: item.quantity,
             });
-            if (aggregate) {
-              await tx.stockLevel.update({
-                where: { id: aggregate.id },
-                data: { quantityReserved: { decrement: item.quantity } },
-              });
-            }
           }
         }
   
@@ -323,6 +303,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const msg = e instanceof Error ? e.message : "Unknown error";
       if (msg.startsWith("INSUFFICIENT_STOCK:")) {
         return { __error: "INSUFFICIENT_STOCK", message: msg.slice("INSUFFICIENT_STOCK:".length) } as const;
+      }
+      if (msg.startsWith("STATUS_CHANGED:")) {
+        return { __error: "STATUS_CHANGED", message: msg.slice("STATUS_CHANGED:".length) } as const;
       }
       throw e;
     });

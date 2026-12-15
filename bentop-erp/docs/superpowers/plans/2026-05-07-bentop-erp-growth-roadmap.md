@@ -27,6 +27,17 @@ Phase 1 is the recommended next implementation phase.
 
 ### Task 1: Stock Reservation Consistency
 
+> **Done (2026-12-15).** Reservations now go through atomic helpers in
+> `src/lib/inventory/reservation.ts` (`reserveStock`, `consumeAvailableStock`,
+> `releaseStock`): each is one conditional `UPDATE` on the aggregate stock row,
+> so concurrent requests cannot both claim the same units. Used by order
+> create/confirm/cancel, transfer create/cancel, promoter transfer requests and
+> promoter sales (which can no longer take reserved stock). Order and transfer
+> status changes also claim the status first, so double clicks cannot apply
+> stock changes twice. Database concurrency tests live in
+> `src/lib/inventory/reservation.db.test.ts` and run when `TEST_DATABASE_URL`
+> points at a disposable database with the schema pushed.
+
 **Files:**
 - Modify: `src/lib/promoter/sales.ts`
 - Modify: `src/app/api/v1/promoter/sales/route.ts`
@@ -36,7 +47,7 @@ Phase 1 is the recommended next implementation phase.
 - Test: create `src/lib/inventory/reservation.test.ts`
 - Create: `src/lib/inventory/reservation.ts`
 
-- [ ] **Step 1: Add reservation tests**
+- [x] **Step 1: Add reservation tests**
 
 Create tests for:
 - Duplicate same sub SKU in one sale combines quantity before checking stock.
@@ -53,21 +64,21 @@ npm run test:unit
 
 Expected before implementation: at least one new reservation test fails.
 
-- [ ] **Step 2: Add reservation helper**
+- [x] **Step 2: Add reservation helper**
 
 Create `src/lib/inventory/reservation.ts` with functions:
 - `calculateAvailableStock(quantityOnHand: number, quantityReserved: number): number`
 - `assertEnoughAvailableStock(available: number, requested: number): void`
 - `mergeRequestedQuantities<T extends { productVariantId: string; quantity: number }>(items: T[]): Map<string, number>`
 
-- [ ] **Step 3: Use helper in promoter sales**
+- [x] **Step 3: Use helper in promoter sales**
 
 Update `src/lib/promoter/sales.ts` so:
 - Same `productVariantId` lines are combined for stock validation.
 - Stock validation uses available stock after reserved quantity.
 - Error remains `INSUFFICIENT_STOCK:<message>` for API compatibility.
 
-- [ ] **Step 4: Use helper in transfers**
+- [x] **Step 4: Use helper in transfers**
 
 Update transfer creation/completion so:
 - Requested transfers increase reserved stock.
@@ -75,7 +86,7 @@ Update transfer creation/completion so:
 - Completion deducts reserved stock and increases destination stock.
 - Completion fails if source stock changed and cannot cover the request.
 
-- [ ] **Step 5: Verify**
+- [x] **Step 5: Verify**
 
 Run:
 

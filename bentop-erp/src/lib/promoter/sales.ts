@@ -7,6 +7,7 @@ import { calculatePromoterSaleLinePrices, type PromotionCandidate } from "./prom
 import {
   assertEnoughAvailableStock,
   calculateAvailableStock,
+  consumeAvailableStock,
   mergeRequestedQuantities,
 } from "@/lib/inventory/reservation";
 
@@ -163,6 +164,7 @@ export async function createPromoterSale(input: {
         orderNumber,
         productVariantId: item.productVariantId,
         quantity: item.quantity,
+        itemLabel: variantById.get(item.productVariantId)?.sku ?? item.productVariantId,
       });
     }
 
@@ -419,7 +421,18 @@ async function deductStockFifo(input: {
   orderNumber: string;
   productVariantId: string;
   quantity: number;
+  itemLabel: string;
 }) {
+  // Claim the units on the aggregate row first. This is an atomic
+  // check-and-deduct that ignores stock reserved for orders or transfers, and
+  // it locks the row so concurrent sales of the same SKU queue up here.
+  await consumeAvailableStock(input.tx, {
+    productVariantId: input.productVariantId,
+    locationId: input.locationId,
+    quantity: input.quantity,
+    itemLabel: input.itemLabel,
+  });
+
   const sourceRows = await input.tx.stockLevel.findMany({
     where: {
       productVariantId: input.productVariantId,
@@ -430,14 +443,9 @@ async function deductStockFifo(input: {
     include: { batch: true },
     orderBy: { batch: { productionDate: "asc" } },
   });
-  const aggregate = await input.tx.stockLevel.findFirst({
-    where: {
-      productVariantId: input.productVariantId,
-      locationId: input.locationId,
-      batchId: null,
-    },
-  });
 
+  // The aggregate already covers the full quantity, so any part not held in a
+  // batch is taken as unbatched stock. The aggregate deduction is done above.
   const plan = buildPromoterStockDeductionPlan({
     quantity: input.quantity,
     batchRows: sourceRows.map((row) => ({
@@ -445,9 +453,7 @@ async function deductStockFifo(input: {
       batchId: row.batchId,
       quantityOnHand: row.quantityOnHand,
     })),
-    aggregateRow: aggregate
-      ? { id: aggregate.id, quantityOnHand: aggregate.quantityOnHand }
-      : null,
+    aggregateRow: { id: "already-claimed", quantityOnHand: input.quantity },
   });
 
   for (const deduction of plan.batchDeductions) {
@@ -472,12 +478,6 @@ async function deductStockFifo(input: {
     });
   }
 
-  if (plan.aggregateDeduction) {
-    await input.tx.stockLevel.update({
-      where: { id: plan.aggregateDeduction.id },
-      data: { quantityOnHand: { decrement: plan.aggregateDeduction.quantity } },
-    });
-  }
 }
 
 export function buildPromoterStockDeductionPlan(input: {

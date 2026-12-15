@@ -5,11 +5,7 @@ import { transferCreateSchema } from "@/lib/validators/inventory";
 import { generateTransferNumber } from "@/lib/utils";
 import type { Prisma } from "@prisma/client";
 import { handleApiError } from "@/lib/api-error";
-import {
-  assertEnoughAvailableStock,
-  calculateAvailableStock,
-  mergeRequestedQuantities,
-} from "@/lib/inventory/reservation";
+import { mergeRequestedQuantities, reserveStock } from "@/lib/inventory/reservation";
 
 export async function GET(request: NextRequest) {
   try {
@@ -157,13 +153,13 @@ export async function POST(request: NextRequest) {
       );
     }
   
-    const transfer = await prisma.$transaction(async (tx) => {
-      await assertTransferStockAvailable({
-        tx,
-        fromLocationId: data.fromLocationId,
-        items: data.items,
-      });
+    const variants = await prisma.productVariant.findMany({
+      where: { id: { in: [...new Set(data.items.map((i) => i.productVariantId))] } },
+      select: { id: true, sku: true },
+    });
+    const skuById = new Map(variants.map((v) => [v.id, v.sku]));
 
+    const transfer = await prisma.$transaction(async (tx) => {
       const created = await tx.stockTransfer.create({
         data: {
           transferNumber: generateTransferNumber(),
@@ -187,20 +183,14 @@ export async function POST(request: NextRequest) {
         },
       });
   
+      // Hold the stock at the source until the transfer completes or is cancelled.
       for (const [productVariantId, quantity] of mergeRequestedQuantities(data.items)) {
-        const aggregate = await tx.stockLevel.findFirst({
-          where: {
-            productVariantId,
-            locationId: data.fromLocationId,
-            batchId: null,
-          },
+        await reserveStock(tx, {
+          productVariantId,
+          locationId: data.fromLocationId,
+          quantity,
+          itemLabel: skuById.get(productVariantId) ?? productVariantId,
         });
-        if (aggregate) {
-          await tx.stockLevel.update({
-            where: { id: aggregate.id },
-            data: { quantityReserved: { increment: quantity } },
-          });
-        }
       }
   
       await tx.auditLog.create({
@@ -236,33 +226,5 @@ export async function POST(request: NextRequest) {
     }
 
     return handleApiError(error);
-  }
-}
-
-async function assertTransferStockAvailable(input: {
-  tx: Prisma.TransactionClient;
-  fromLocationId: string;
-  items: Array<{ productVariantId: string; quantity: number }>;
-}) {
-  const requestedQuantities = mergeRequestedQuantities(input.items);
-
-  for (const [productVariantId, quantity] of requestedQuantities) {
-    const aggregate = await input.tx.stockLevel.findFirst({
-      where: {
-        productVariantId,
-        locationId: input.fromLocationId,
-        batchId: null,
-      },
-    });
-    const available = calculateAvailableStock(
-      aggregate?.quantityOnHand ?? 0,
-      aggregate?.quantityReserved ?? 0,
-    );
-
-    assertEnoughAvailableStock({
-      available,
-      requested: quantity,
-      itemLabel: productVariantId,
-    });
   }
 }

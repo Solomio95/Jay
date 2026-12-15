@@ -40,6 +40,30 @@ export function handleApiError(error: unknown): Response {
     );
   }
 
+  if (error instanceof Error && error.message.startsWith("INSUFFICIENT_STOCK:")) {
+    return Response.json(
+      {
+        error: {
+          code: "INSUFFICIENT_STOCK",
+          message: error.message.slice("INSUFFICIENT_STOCK:".length),
+        },
+      },
+      { status: 409 }
+    );
+  }
+
+  if (error instanceof Error && error.message.startsWith("STATUS_CHANGED:")) {
+    return Response.json(
+      {
+        error: {
+          code: "STATUS_CHANGED",
+          message: error.message.slice("STATUS_CHANGED:".length),
+        },
+      },
+      { status: 409 }
+    );
+  }
+
   console.error("Unhandled API error:", error);
   return Response.json(
     { error: { code: "INTERNAL_ERROR", message: "An unexpected error occurred" } },

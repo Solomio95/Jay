@@ -6,6 +6,7 @@ import { handleApiError } from "@/lib/api-error";
 import {
   assertEnoughAvailableStock,
   calculateAvailableStock,
+  releaseStock,
 } from "@/lib/inventory/reservation";
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -126,6 +127,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
   
     const result = await prisma.$transaction(async (tx) => {
+      // Lock the transfer and confirm it is still in the state we validated.
+      // A simultaneous second click waits here, then sees the new status and stops,
+      // so stock is never released or moved twice.
+      const claimed = await tx.stockTransfer.updateMany({
+        where: { id, status: transfer.status },
+        data: { updatedAt: new Date() },
+      });
+      if (claimed.count === 0) {
+        throw new Error("STATUS_CHANGED:This transfer was updated by someone else. Refresh and try again.");
+      }
+
       if (action === "APPROVE") {
         const updated = await tx.stockTransfer.update({
           where: { id },
@@ -152,19 +164,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         // Release the reservation at source (if still REQUESTED/APPROVED)
         if (transfer.status === "REQUESTED" || transfer.status === "APPROVED") {
           for (const item of transfer.items) {
-            const aggregate = await tx.stockLevel.findFirst({
-              where: {
-                productVariantId: item.productVariantId,
-                locationId: transfer.fromLocationId,
-                batchId: null,
-              },
+            await releaseStock(tx, {
+              productVariantId: item.productVariantId,
+              locationId: transfer.fromLocationId,
+              quantity: item.quantity,
             });
-            if (aggregate) {
-              await tx.stockLevel.update({
-                where: { id: aggregate.id },
-                data: { quantityReserved: { decrement: item.quantity } },
-              });
-            }
           }
         }
   
