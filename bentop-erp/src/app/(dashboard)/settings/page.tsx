@@ -5,8 +5,14 @@ import { Badge } from "@/components/ui/badge";
 const settingsSections = [
   {
     title: "User Management",
-    description: "Create staff accounts, assign roles (Admin/Manager/Staff/Viewer), and manage access. Admin only.",
+    description: "Manage users, roles, and permissions",
     href: "/settings/users",
+    comingSoon: false,
+  },
+  {
+    title: "Locations",
+    description: "Configure warehouses, retail stores, and consignment locations",
+    href: "/inventory/locations",
     comingSoon: false,
   },
   {
@@ -19,12 +25,6 @@ const settingsSections = [
     title: "Currency & Exchange Rates",
     description: "Configure currencies and manage exchange rates",
     href: "/settings/currency",
-    comingSoon: false,
-  },
-  {
-    title: "Locations",
-    description: "Configure warehouses, retail stores, and consignment locations",
-    href: "/inventory/locations",
     comingSoon: false,
   },
   {

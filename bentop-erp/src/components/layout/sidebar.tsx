@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -8,13 +8,13 @@ import {
   ShoppingCart,
   LayoutDashboard,
   Boxes,
-  ArrowLeftRight,
-  ClipboardList,
-  BarChart3,
-  Users,
   Store,
   Settings,
-  ChevronDown,
+  RotateCcw,
+  ArrowLeftRight,
+  Trophy,
+  History,
+  ClipboardCheck,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -42,6 +42,7 @@ const navItems: NavItem[] = [
     children: [
       { title: "Overview", href: "/inventory" },
       { title: "Products", href: "/inventory/products" },
+      { title: "Barcode Labels", href: "/inventory/barcodes" },
       { title: "Categories", href: "/inventory/categories" },
       { title: "Locations", href: "/inventory/locations" },
       { title: "Stock Levels", href: "/inventory/stock" },
@@ -62,6 +63,7 @@ const navItems: NavItem[] = [
       { title: "POS", href: "/sales/pos" },
       { title: "Customers", href: "/sales/customers" },
       { title: "Reports", href: "/sales/reports" },
+      { title: "Promoter Reports", href: "/promoter/reports" },
     ],
   },
   {
@@ -70,8 +72,22 @@ const navItems: NavItem[] = [
     icon: <Boxes className="h-5 w-5" />,
     children: [
       { title: "Overview", href: "/consignment" },
+      { title: "Stock", href: "/consignment/stock" },
       { title: "New Shipment", href: "/consignment/shipments/new" },
+      { title: "Partners", href: "/consignment/partners" },
       { title: "Reports", href: "/consignment/reports" },
+      { title: "Invoices", href: "/consignment/invoices" },
+      { title: "Collections", href: "/consignment/collections" },
+    ],
+  },
+  {
+    title: "Purchases",
+    href: "/purchases",
+    icon: <ClipboardCheck className="h-5 w-5" />,
+    children: [
+      { title: "Overview", href: "/purchases" },
+      { title: "Suppliers", href: "/purchases/suppliers" },
+      { title: "Orders", href: "/purchases/orders" },
     ],
   },
   {
@@ -80,7 +96,7 @@ const navItems: NavItem[] = [
     icon: <Settings className="h-5 w-5" />,
     children: [
       { title: "Overview", href: "/settings" },
-      { title: "Users", href: "/settings/users" },
+      { title: "Users & Roles", href: "/settings/users" },
       { title: "Sales Channels", href: "/settings/channels" },
       { title: "Currency", href: "/settings/currency" },
       { title: "Audit Log", href: "/settings/audit-log" },
@@ -88,26 +104,56 @@ const navItems: NavItem[] = [
   },
 ];
 
-export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
-  const pathname = usePathname();
-  const [collapsed, setCollapsed] = useState(false);
-  const [expandedItems, setExpandedItems] = useState<string[]>(() => {
-    // Auto-expand the section that matches current path
-    const matching = navItems.find(
-      (item) => item.children && pathname.startsWith(item.href) && item.href !== "/"
-    );
-    return matching ? [matching.title] : [];
-  });
+const promoterNavItems: NavItem[] = [
+  {
+    title: "Sales History",
+    href: "/promoter/sales",
+    icon: <History className="h-5 w-5" />,
+  },
+  {
+    title: "New Sale",
+    href: "/promoter/sales/new",
+    icon: <ShoppingCart className="h-5 w-5" />,
+  },
+  {
+    title: "Returns",
+    href: "/promoter/returns",
+    icon: <RotateCcw className="h-5 w-5" />,
+  },
+  {
+    title: "Stock",
+    href: "/promoter/stock",
+    icon: <Boxes className="h-5 w-5" />,
+  },
+  {
+    title: "Transfers",
+    href: "/promoter/transfers",
+    icon: <ArrowLeftRight className="h-5 w-5" />,
+  },
+  {
+    title: "Leaderboard",
+    href: "/promoter/leaderboard",
+    icon: <Trophy className="h-5 w-5" />,
+  },
+];
 
-  const toggleExpanded = (title: string) => {
-    setExpandedItems((prev) =>
-      prev.includes(title) ? prev.filter((t) => t !== title) : [...prev, title]
-    );
-  };
+export function Sidebar({
+  role,
+  onNavigate,
+}: {
+  role?: string;
+  onNavigate?: () => void;
+} = {}) {
+  const pathname = usePathname();
+  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const [collapsed, setCollapsed] = useState(false);
+  const items = role === "PROMOTER" ? promoterNavItems : navItems;
+  const activePathname = mounted ? pathname : "";
 
   const isActive = (href: string) => {
-    if (href === "/") return pathname === "/";
-    return pathname.startsWith(href);
+    if (href === "/") return activePathname === "/";
+    if (href === "/promoter/sales") return activePathname === href;
+    return activePathname.startsWith(href);
   };
 
   return (
@@ -140,9 +186,8 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
         {/* Navigation */}
         <ScrollArea className="flex-1 py-3">
           <nav className="space-y-1 px-2">
-            {navItems.map((item) => {
+            {items.map((item) => {
               const active = isActive(item.href);
-              const expanded = expandedItems.includes(item.title);
 
               if (item.children) {
                 return (
@@ -152,6 +197,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
                         <TooltipTrigger asChild>
                           <Link
                             href={item.children[0].href}
+                            suppressHydrationWarning
                             className={cn(
                               "flex items-center justify-center h-10 w-full rounded-md transition-colors",
                               active
@@ -166,9 +212,10 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
                       </Tooltip>
                     ) : (
                       <>
-                        <button
-                          onClick={() => toggleExpanded(item.title)}
-                          aria-expanded={expanded}
+                        <Link
+                          href={item.href}
+                          onClick={onNavigate}
+                          suppressHydrationWarning
                           className={cn(
                             "flex items-center w-full gap-3 px-3 h-10 rounded-md text-sm font-medium transition-colors",
                             active
@@ -178,34 +225,26 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
                         >
                           <span aria-hidden="true">{item.icon}</span>
                           <span className="flex-1 text-left">{item.title}</span>
-                          <ChevronDown
-                            aria-hidden="true"
-                            className={cn(
-                              "h-4 w-4 transition-transform",
-                              expanded && "rotate-180"
-                            )}
-                          />
-                        </button>
-                        {expanded && (
-                          <div className="ml-5 mt-1 space-y-0.5 border-l border-sidebar-border pl-3">
-                            {item.children.map((child) => (
-                              <Link
-                                key={child.href}
-                                href={child.href}
-                                onClick={onNavigate}
-                                aria-current={pathname === child.href ? "page" : undefined}
-                                className={cn(
-                                  "flex items-center h-8 px-3 rounded-md text-sm transition-colors",
-                                  pathname === child.href
-                                    ? "text-sidebar-accent-foreground font-medium bg-sidebar-accent/60"
-                                    : "text-sidebar-foreground/60 hover:text-sidebar-foreground hover:bg-sidebar-accent/30"
-                                )}
-                              >
-                                {child.title}
-                              </Link>
-                            ))}
-                          </div>
-                        )}
+                        </Link>
+                        <div className="ml-5 mt-1 space-y-0.5 border-l border-sidebar-border pl-3">
+                          {item.children.map((child) => (
+                            <Link
+                              key={child.href}
+                              href={child.href}
+                              onClick={onNavigate}
+                              aria-current={activePathname === child.href ? "page" : undefined}
+                              suppressHydrationWarning
+                              className={cn(
+                                "flex items-center h-8 px-3 rounded-md text-sm transition-colors",
+                                activePathname === child.href
+                                  ? "text-sidebar-accent-foreground font-medium bg-sidebar-accent/60"
+                                  : "text-sidebar-foreground/60 hover:text-sidebar-foreground hover:bg-sidebar-accent/30"
+                              )}
+                            >
+                              {child.title}
+                            </Link>
+                          ))}
+                        </div>
                       </>
                     )}
                   </div>
@@ -217,6 +256,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
                   <TooltipTrigger asChild>
                     <Link
                       href={item.href}
+                      suppressHydrationWarning
                       className={cn(
                         "flex items-center justify-center h-10 w-full rounded-md transition-colors",
                         active
@@ -233,6 +273,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
                 <Link
                   key={item.title}
                   href={item.href}
+                  suppressHydrationWarning
                   className={cn(
                     "flex items-center gap-3 px-3 h-10 rounded-md text-sm font-medium transition-colors",
                     active
@@ -251,6 +292,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
         {/* Collapse toggle */}
         <div className="border-t border-sidebar-border p-2">
           <button
+            suppressHydrationWarning
             onClick={() => setCollapsed(!collapsed)}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             className="flex items-center justify-center w-full h-9 rounded-md text-sidebar-foreground/60 hover:text-sidebar-foreground hover:bg-sidebar-accent/50 transition-colors"
@@ -268,4 +310,8 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
       </aside>
     </TooltipProvider>
   );
+}
+
+function emptySubscribe() {
+  return () => {};
 }

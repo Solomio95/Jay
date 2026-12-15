@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, useEffect } from "react";
+import { Fragment, useState, useEffect } from "react";
 import {
   Search, Pencil, ChevronLeft, ChevronRight, Package2,
   ChevronDown, ChevronRight as ChevronRightIcon,
@@ -185,7 +185,7 @@ export function ProductsTableClient({
               );
 
               return (
-                <>
+                <Fragment key={p.id}>
                   {/* Parent row */}
                   <TableRow
                     key={p.id}
@@ -296,7 +296,7 @@ export function ProductsTableClient({
                       </TableCell>
                     </TableRow>
                   )}
-                </>
+                </Fragment>
               );
             })
           )}

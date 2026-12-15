@@ -1,51 +1,69 @@
-import { redirect } from "next/navigation";
+import { ShieldAlert } from "lucide-react";
+
+import { UserManagerClient } from "@/components/settings/user-manager-client";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { UserManagerClient } from "@/components/settings/user-manager-client";
 
 export default async function UsersSettingsPage() {
   const session = await auth();
-  const role = (session?.user as unknown as { role: string } | undefined)?.role ?? "VIEWER";
 
-  if (role !== "ADMIN") redirect("/settings");
+  if (session?.user.role !== "ADMIN") {
+    return (
+      <div className="space-y-4">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight">Users & Roles</h2>
+          <p className="text-muted-foreground">Only admin users can register and manage ERP accounts.</p>
+        </div>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <ShieldAlert className="h-4 w-4" />
+              Admin access required
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="text-sm text-muted-foreground">
+            Please sign in with an admin account to create promoters, supervisors, staff, managers, or viewers.
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
-  const users = await prisma.user.findMany({
-    select: {
-      id: true, name: true, email: true, role: true,
-      phone: true, department: true, isActive: true,
-      createdAt: true, lastLoginAt: true,
-    },
-    orderBy: [{ isActive: "desc" }, { role: "asc" }, { name: "asc" }],
+  const [users, locations] = await Promise.all([
+    prisma.user.findMany({
+      include: {
+        defaultLocation: { select: { id: true, name: true, type: true } },
+        supervisedLocations: { select: { id: true, name: true, type: true } },
+        temporaryLocations: {
+          include: { location: { select: { id: true, name: true, type: true } } },
+          orderBy: { startsAt: "desc" },
+        },
+      },
+      orderBy: [{ isActive: "desc" }, { role: "asc" }, { name: "asc" }],
+    }),
+    prisma.location.findMany({
+      where: { isActive: true },
+      select: { id: true, name: true, type: true },
+      orderBy: [{ type: "asc" }, { name: "asc" }],
+    }),
+  ]);
+
+  const safeUsers = users.map((user) => {
+    const { passwordHash, ...safeUser } = user;
+    void passwordHash;
+    return safeUser;
   });
 
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-bold tracking-tight">User Management</h2>
+        <h2 className="text-2xl font-bold tracking-tight">Users & Roles</h2>
         <p className="text-muted-foreground">
-          Create staff accounts, assign roles, and manage access. Admin only.
+          Register ERP accounts, assign roles, and lock promoters or supervisors to locations.
         </p>
       </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">All Users</CardTitle>
-          <CardDescription>
-            ADMIN has full access. MANAGER can create/edit records. STAFF can record transactions. VIEWER is read-only.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <UserManagerClient
-            initialUsers={users.map((u) => ({
-              ...u,
-              createdAt: u.createdAt.toISOString(),
-              lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
-            }))}
-            currentUserId={session!.user.id}
-          />
-        </CardContent>
-      </Card>
+      <UserManagerClient initialUsers={safeUsers} locations={locations} />
     </div>
   );
 }

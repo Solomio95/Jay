@@ -1,9 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Pencil, UserX, UserCheck, KeyRound } from "lucide-react";
+import { Pencil, Plus, ShieldCheck, UserRound } from "lucide-react";
+
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -13,385 +23,385 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
 
-const ROLES = ["ADMIN", "MANAGER", "STAFF", "VIEWER"] as const;
-type Role = (typeof ROLES)[number];
+type UserRole = "ADMIN" | "MANAGER" | "STAFF" | "VIEWER" | "PROMOTER" | "SUPERVISOR";
 
-type UserRow = {
+type Location = {
   id: string;
   name: string;
+  type: string;
+};
+
+type ManagedUser = {
+  id: string;
   email: string;
-  role: Role;
+  name: string;
   phone: string | null;
   department: string | null;
+  role: UserRole;
   isActive: boolean;
-  createdAt: string;
-  lastLoginAt: string | null;
+  defaultLocationId: string | null;
+  defaultLocation: Location | null;
+  supervisedLocations: Location[];
+  lastLoginAt: Date | string | null;
 };
 
-type Props = {
-  initialUsers: UserRow[];
-  currentUserId: string;
+type UserForm = {
+  email: string;
+  name: string;
+  password: string;
+  role: UserRole;
+  phone: string;
+  department: string;
+  defaultLocationId: string;
+  supervisedLocationIds: string[];
+  isActive: boolean;
 };
 
-const ROLE_COLORS: Record<Role, string> = {
-  ADMIN: "destructive",
-  MANAGER: "default",
-  STAFF: "secondary",
-  VIEWER: "outline",
+const ROLES: Array<{ value: UserRole; label: string; description: string }> = [
+  { value: "ADMIN", label: "Admin", description: "Full system access" },
+  { value: "MANAGER", label: "Manager", description: "Operations and reports" },
+  { value: "STAFF", label: "Staff", description: "HQ stock and sales operations" },
+  { value: "SUPERVISOR", label: "Supervisor", description: "Location transfer handling" },
+  { value: "PROMOTER", label: "Promoter", description: "Locked location sales workflow" },
+  { value: "VIEWER", label: "Viewer", description: "Read-only reporting access" },
+];
+
+const emptyForm: UserForm = {
+  email: "",
+  name: "",
+  password: "",
+  role: "STAFF",
+  phone: "",
+  department: "",
+  defaultLocationId: "",
+  supervisedLocationIds: [],
+  isActive: true,
 };
 
-function formatDate(iso: string | null) {
-  if (!iso) return "Never";
-  return new Date(iso).toLocaleDateString("en-MY", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-}
-
-export function UserManagerClient({ initialUsers, currentUserId }: Props) {
+export function UserManagerClient({
+  initialUsers,
+  locations,
+}: {
+  initialUsers: ManagedUser[];
+  locations: Location[];
+}) {
   const router = useRouter();
-  const [users, setUsers] = useState(initialUsers);
-  const [search, setSearch] = useState("");
-  const [showInactive, setShowInactive] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [users] = useState(initialUsers);
+  const [query, setQuery] = useState("");
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState<ManagedUser | null>(null);
+  const [form, setForm] = useState<UserForm>(emptyForm);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  // Create dialog
-  const [showCreate, setShowCreate] = useState(false);
-  const [createForm, setCreateForm] = useState({
-    name: "", email: "", password: "", role: "STAFF" as Role, phone: "", department: "",
-  });
-
-  // Edit dialog
-  const [editUser, setEditUser] = useState<UserRow | null>(null);
-  const [editForm, setEditForm] = useState({
-    name: "", phone: "", department: "", role: "STAFF" as Role, password: "",
-  });
-
-  const filtered = users.filter((u) => {
-    if (!showInactive && !u.isActive) return false;
-    if (!search) return true;
-    const q = search.toLowerCase();
-    return (
-      u.name.toLowerCase().includes(q) ||
-      u.email.toLowerCase().includes(q) ||
-      (u.department ?? "").toLowerCase().includes(q)
+  const filteredUsers = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return users;
+    return users.filter((user) =>
+      [user.name, user.email, user.phone, user.department, user.role, user.defaultLocation?.name]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(needle)),
     );
-  });
+  }, [query, users]);
 
-  async function handleCreate() {
+  function openCreate() {
+    setEditing(null);
+    setForm(emptyForm);
     setError("");
-    setSaving(true);
-    try {
-      const res = await fetch("/api/v1/users", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...createForm,
-          phone: createForm.phone || undefined,
-          department: createForm.department || undefined,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.error?.message ?? "Failed to create user");
-        return;
-      }
-      setShowCreate(false);
-      setCreateForm({ name: "", email: "", password: "", role: "STAFF", phone: "", department: "" });
-      router.refresh();
-      const updated = await fetch("/api/v1/users?includeInactive=true").then((r) => r.json());
-      if (updated.data) setUsers(updated.data);
-    } finally {
-      setSaving(false);
-    }
+    setDialogOpen(true);
   }
 
-  function openEdit(user: UserRow) {
-    setEditUser(user);
-    setEditForm({
+  function openEdit(user: ManagedUser) {
+    setEditing(user);
+    setForm({
+      email: user.email,
       name: user.name,
+      password: "",
+      role: user.role,
       phone: user.phone ?? "",
       department: user.department ?? "",
-      role: user.role,
-      password: "",
+      defaultLocationId: user.defaultLocationId ?? "",
+      supervisedLocationIds: user.supervisedLocations.map((location) => location.id),
+      isActive: user.isActive,
     });
     setError("");
+    setDialogOpen(true);
   }
 
-  async function handleEdit() {
-    if (!editUser) return;
-    setError("");
-    setSaving(true);
-    try {
-      const body: Record<string, unknown> = {
-        name: editForm.name,
-        role: editForm.role,
-        phone: editForm.phone || undefined,
-        department: editForm.department || undefined,
-      };
-      if (editForm.password) body.password = editForm.password;
+  function toggleSupervisedLocation(locationId: string) {
+    setForm((current) => ({
+      ...current,
+      supervisedLocationIds: current.supervisedLocationIds.includes(locationId)
+        ? current.supervisedLocationIds.filter((id) => id !== locationId)
+        : [...current.supervisedLocationIds, locationId],
+    }));
+  }
 
-      const res = await fetch(`/api/v1/users/${editUser.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+  async function submit() {
+    setError("");
+
+    if (!form.name.trim() || !form.email.trim()) {
+      setError("Name and email are required");
+      return;
+    }
+
+    if (!editing && form.password.length < 6) {
+      setError("New account password must be at least 6 characters");
+      return;
+    }
+
+    if (form.role === "PROMOTER" && !form.defaultLocationId) {
+      setError("Promoter needs a default location");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const payload = {
+        email: form.email,
+        name: form.name,
+        password: form.password,
+        role: form.role,
+        phone: form.phone || null,
+        department: form.department || null,
+        defaultLocationId: form.defaultLocationId || null,
+        supervisedLocationIds: form.role === "SUPERVISOR" ? form.supervisedLocationIds : [],
+        isActive: form.isActive,
+      };
+      const response = await fetch(editing ? `/api/v1/users/${editing.id}` : "/api/v1/users", {
+        method: editing ? "PATCH" : "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
       });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.error?.message ?? "Failed to update user");
+      const json = await response.json().catch(() => null);
+      if (!response.ok) {
+        setError(json?.error?.message ?? "Could not save user");
         return;
       }
-      setEditUser(null);
+      setDialogOpen(false);
       router.refresh();
-      const updated = await fetch("/api/v1/users?includeInactive=true").then((r) => r.json());
-      if (updated.data) setUsers(updated.data);
+    } catch {
+      setError("Network error. Please try again.");
     } finally {
-      setSaving(false);
-    }
-  }
-
-  async function toggleActive(user: UserRow) {
-    if (user.id === currentUserId) return;
-    setSaving(true);
-    try {
-      const res = await fetch(`/api/v1/users/${user.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isActive: !user.isActive }),
-      });
-      if (res.ok) {
-        router.refresh();
-        const updated = await fetch("/api/v1/users?includeInactive=true").then((r) => r.json());
-        if (updated.data) setUsers(updated.data);
-      }
-    } finally {
-      setSaving(false);
+      setLoading(false);
     }
   }
 
   return (
     <div className="space-y-4">
-      {/* Toolbar */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        <Input
-          placeholder="Search by name, email, department…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="sm:max-w-xs"
-          aria-label="Search users"
-        />
-        <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer">
-          <input
-            type="checkbox"
-            checked={showInactive}
-            onChange={(e) => setShowInactive(e.target.checked)}
-            className="rounded"
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div className="relative max-w-md">
+          <Input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search users, email, role, or location"
           />
-          Show inactive
-        </label>
-        <div className="sm:ml-auto">
-          <Button onClick={() => { setShowCreate(true); setError(""); }}>
-            <Plus className="h-4 w-4 mr-2" aria-hidden="true" />
-            Add User
-          </Button>
         </div>
+        <Button onClick={openCreate}>
+          <Plus className="mr-2 h-4 w-4" />
+          New Account
+        </Button>
       </div>
 
-      {/* Table */}
-      <div className="rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead className="hidden sm:table-cell">Email</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead className="hidden md:table-cell">Department</TableHead>
-              <TableHead className="hidden lg:table-cell">Last Login</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="w-[80px]" />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filtered.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={7} className="text-center text-muted-foreground py-6">
-                  No users found
-                </TableCell>
-              </TableRow>
-            )}
-            {filtered.map((user) => (
-              <TableRow key={user.id} className={!user.isActive ? "opacity-50" : undefined}>
-                <TableCell>
-                  <div>
-                    <p className="font-medium text-sm">{user.name}</p>
-                    <p className="text-xs text-muted-foreground sm:hidden">{user.email}</p>
-                  </div>
-                </TableCell>
-                <TableCell className="hidden sm:table-cell text-sm">{user.email}</TableCell>
-                <TableCell>
-                  <Badge variant={ROLE_COLORS[user.role] as "default" | "secondary" | "destructive" | "outline"}>
-                    {user.role}
-                  </Badge>
-                </TableCell>
-                <TableCell className="hidden md:table-cell text-sm text-muted-foreground">
-                  {user.department ?? "—"}
-                </TableCell>
-                <TableCell className="hidden lg:table-cell text-sm text-muted-foreground">
-                  {formatDate(user.lastLoginAt)}
-                </TableCell>
-                <TableCell>
-                  <Badge variant={user.isActive ? "default" : "secondary"}>
+      <div className="grid gap-3">
+        {filteredUsers.map((user) => (
+          <div key={user.id} className="rounded-lg border bg-card p-4">
+            <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <UserRound className="h-4 w-4 text-muted-foreground" />
+                  <div className="font-medium">{user.name}</div>
+                  <Badge variant={user.isActive ? "success" : "secondary"}>
                     {user.isActive ? "Active" : "Inactive"}
                   </Badge>
-                </TableCell>
-                <TableCell>
-                  <div className="flex gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Edit ${user.name}`}
-                      onClick={() => openEdit(user)}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    {user.id !== currentUserId && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={user.isActive ? `Deactivate ${user.name}` : `Activate ${user.name}`}
-                        onClick={() => toggleActive(user)}
-                        disabled={saving}
-                      >
-                        {user.isActive ? (
-                          <UserX className="h-4 w-4 text-destructive" />
-                        ) : (
-                          <UserCheck className="h-4 w-4 text-green-600" />
-                        )}
-                      </Button>
-                    )}
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+                  <Badge variant="outline">{roleLabel(user.role)}</Badge>
+                </div>
+                <div className="text-sm text-muted-foreground">{user.email}</div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                  {user.phone && <span>{user.phone}</span>}
+                  {user.department && <span>{user.department}</span>}
+                  {user.defaultLocation && <span>Default: {user.defaultLocation.name}</span>}
+                  {user.supervisedLocations.length > 0 && (
+                    <span>
+                      Supervises: {user.supervisedLocations.map((location) => location.name).join(", ")}
+                    </span>
+                  )}
+                  {user.lastLoginAt && <span>Last login: {formatDate(user.lastLoginAt)}</span>}
+                </div>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => openEdit(user)}>
+                <Pencil className="mr-2 h-4 w-4" />
+                Edit
+              </Button>
+            </div>
+          </div>
+        ))}
       </div>
 
-      {/* Create Dialog */}
-      <Dialog open={showCreate} onOpenChange={setShowCreate}>
-        <DialogContent className="max-w-md">
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Add New User</DialogTitle>
+            <DialogTitle>{editing ? "Edit Account" : "Register Account"}</DialogTitle>
+            <DialogDescription>
+              Create ERP logins for HQ users, supervisors, promoters, and report viewers.
+            </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
-            {error && <p className="text-sm text-destructive">{error}</p>}
-            <div className="grid gap-2">
-              <Label htmlFor="c-name">Full Name *</Label>
-              <Input id="c-name" value={createForm.name} onChange={(e) => setCreateForm((p) => ({ ...p, name: e.target.value }))} />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="c-email">Email *</Label>
-              <Input id="c-email" type="email" value={createForm.email} onChange={(e) => setCreateForm((p) => ({ ...p, email: e.target.value }))} />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="c-password">Password * (min 8 chars)</Label>
-              <Input id="c-password" type="password" value={createForm.password} onChange={(e) => setCreateForm((p) => ({ ...p, password: e.target.value }))} />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="c-role">Role *</Label>
-              <Select value={createForm.role} onValueChange={(v) => setCreateForm((p) => ({ ...p, role: v as Role }))}>
-                <SelectTrigger id="c-role"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {ROLES.map((r) => <SelectItem key={r} value={r}>{r}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="grid gap-2">
-                <Label htmlFor="c-phone">Phone</Label>
-                <Input id="c-phone" value={createForm.phone} onChange={(e) => setCreateForm((p) => ({ ...p, phone: e.target.value }))} />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="c-dept">Department</Label>
-                <Input id="c-dept" value={createForm.department} onChange={(e) => setCreateForm((p) => ({ ...p, department: e.target.value }))} />
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowCreate(false)}>Cancel</Button>
-            <Button onClick={handleCreate} disabled={saving || !createForm.name || !createForm.email || !createForm.password}>
-              {saving ? "Creating…" : "Create User"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
-      {/* Edit Dialog */}
-      <Dialog open={!!editUser} onOpenChange={(open) => { if (!open) setEditUser(null); }}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Edit User — {editUser?.name}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            {error && <p className="text-sm text-destructive">{error}</p>}
-            <div className="grid gap-2">
-              <Label htmlFor="e-name">Full Name *</Label>
-              <Input id="e-name" value={editForm.name} onChange={(e) => setEditForm((p) => ({ ...p, name: e.target.value }))} />
+          <div className="grid gap-4">
+            {error && (
+              <div className="rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                {error}
+              </div>
+            )}
+
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="name">Name</Label>
+                <Input id="name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="email">Email</Label>
+                <Input
+                  id="email"
+                  type="email"
+                  value={form.email}
+                  onChange={(event) => setForm({ ...form, email: event.target.value })}
+                />
+              </div>
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="e-role">Role *</Label>
-              <Select value={editForm.role} onValueChange={(v) => setEditForm((p) => ({ ...p, role: v as Role }))}>
-                <SelectTrigger id="e-role"><SelectValue /></SelectTrigger>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="password">{editing ? "New password" : "Password"}</Label>
+                <Input
+                  id="password"
+                  type="password"
+                  value={form.password}
+                  placeholder={editing ? "Leave blank to keep current password" : ""}
+                  onChange={(event) => setForm({ ...form, password: event.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="role">Role</Label>
+                <Select value={form.role} onValueChange={(value) => setForm({ ...form, role: value as UserRole })}>
+                  <SelectTrigger id="role">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ROLES.map((role) => (
+                      <SelectItem key={role.value} value={role.value}>
+                        {role.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="rounded-md border bg-muted/20 p-3 text-sm">
+              <div className="flex items-center gap-2 font-medium">
+                <ShieldCheck className="h-4 w-4" />
+                {roleLabel(form.role)}
+              </div>
+              <p className="mt-1 text-muted-foreground">
+                {ROLES.find((role) => role.value === form.role)?.description}
+              </p>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="phone">Phone</Label>
+                <Input id="phone" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="department">Department</Label>
+                <Input
+                  id="department"
+                  value={form.department}
+                  onChange={(event) => setForm({ ...form, department: event.target.value })}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="defaultLocation">Default location</Label>
+              <Select
+                value={form.defaultLocationId || "none"}
+                onValueChange={(value) => setForm({ ...form, defaultLocationId: value === "none" ? "" : value })}
+              >
+                <SelectTrigger id="defaultLocation">
+                  <SelectValue />
+                </SelectTrigger>
                 <SelectContent>
-                  {ROLES.map((r) => <SelectItem key={r} value={r}>{r}</SelectItem>)}
+                  <SelectItem value="none">No default location</SelectItem>
+                  {locations.map((location) => (
+                    <SelectItem key={location.id} value={location.id}>
+                      {location.name}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
+              {form.role === "PROMOTER" && (
+                <p className="text-xs text-muted-foreground">
+                  Promoter sales will be locked to this location unless HQ adds temporary coverage later.
+                </p>
+              )}
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="grid gap-2">
-                <Label htmlFor="e-phone">Phone</Label>
-                <Input id="e-phone" value={editForm.phone} onChange={(e) => setEditForm((p) => ({ ...p, phone: e.target.value }))} />
+
+            {form.role === "SUPERVISOR" && (
+              <div className="space-y-2">
+                <Label>Supervised locations</Label>
+                <div className="grid max-h-44 gap-2 overflow-y-auto rounded-md border p-3 md:grid-cols-2">
+                  {locations.map((location) => (
+                    <label key={location.id} className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={form.supervisedLocationIds.includes(location.id)}
+                        onChange={() => toggleSupervisedLocation(location.id)}
+                        className="h-4 w-4 rounded border"
+                      />
+                      <span>{location.name}</span>
+                    </label>
+                  ))}
+                </div>
               </div>
-              <div className="grid gap-2">
-                <Label htmlFor="e-dept">Department</Label>
-                <Input id="e-dept" value={editForm.department} onChange={(e) => setEditForm((p) => ({ ...p, department: e.target.value }))} />
-              </div>
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="e-pw" className="flex items-center gap-2">
-                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                New Password (leave blank to keep current)
-              </Label>
-              <Input id="e-pw" type="password" value={editForm.password} onChange={(e) => setEditForm((p) => ({ ...p, password: e.target.value }))} placeholder="••••••••" />
-            </div>
+            )}
+
+            {editing && (
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={form.isActive}
+                  onChange={(event) => setForm({ ...form, isActive: event.target.checked })}
+                  className="h-4 w-4 rounded border"
+                />
+                Account active
+              </label>
+            )}
           </div>
+
           <DialogFooter>
-            <Button variant="outline" onClick={() => setEditUser(null)}>Cancel</Button>
-            <Button onClick={handleEdit} disabled={saving || !editForm.name}>
-              {saving ? "Saving…" : "Save Changes"}
+            <Button variant="outline" onClick={() => setDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={submit} disabled={loading}>
+              {loading ? "Saving..." : editing ? "Save Account" : "Register Account"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
   );
+}
+
+function roleLabel(role: UserRole) {
+  return ROLES.find((item) => item.value === role)?.label ?? role;
+}
+
+function formatDate(value: Date | string) {
+  return new Intl.DateTimeFormat("en-MY", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value));
 }

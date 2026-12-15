@@ -3,6 +3,8 @@
 import { Bell, Search, LogOut, User, ChevronRight, Menu } from "lucide-react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
+import { signOut } from "next-auth/react";
+import { useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
@@ -13,7 +15,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Badge } from "@/components/ui/badge";
 
 type HeaderProps = {
   user: {
@@ -26,9 +27,11 @@ type HeaderProps = {
 
 const pathLabels: Record<string, string> = {
   "/": "Dashboard",
+  "/profile": "Profile",
   "/inventory": "Inventory",
   "/inventory/products": "Products",
   "/inventory/products/new": "New Product",
+  "/inventory/barcodes": "Barcode Labels",
   "/inventory/categories": "Categories",
   "/inventory/locations": "Locations",
   "/inventory/stock": "Stock Levels",
@@ -44,11 +47,21 @@ const pathLabels: Record<string, string> = {
   "/sales/pos": "Point of Sale",
   "/sales/customers": "Customers",
   "/sales/reports": "Reports",
+  "/purchases": "Purchases",
+  "/purchases/orders": "Purchase Orders",
+  "/purchases/orders/new": "New Purchase Order",
+  "/purchases/suppliers": "Suppliers",
+  "/purchases/receipts": "Receipts",
+  "/purchases/payments": "Payments",
   "/consignment": "Consignment",
   "/consignment/shipments": "Shipments",
   "/consignment/shipments/new": "New Shipment",
+  "/consignment/stock": "Stock",
+  "/consignment/partners": "Partners",
   "/consignment/reports": "Reports",
+  "/consignment/invoices": "Invoices",
   "/settings": "Settings",
+  "/settings/users": "Users & Roles",
   "/settings/channels": "Sales Channels",
   "/settings/currency": "Currency & Exchange Rates",
 };
@@ -69,7 +82,9 @@ function getBreadcrumbs(pathname: string) {
 
 export function Header({ user, onMenuToggle }: HeaderProps) {
   const pathname = usePathname();
-  const breadcrumbs = getBreadcrumbs(pathname);
+  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const activePathname = mounted ? pathname : "/";
+  const breadcrumbs = getBreadcrumbs(activePathname);
   const pageTitle = breadcrumbs[breadcrumbs.length - 1]?.label || "Dashboard";
   const initials = user.name
     .split(" ")
@@ -156,21 +171,16 @@ export function Header({ user, onMenuToggle }: HeaderProps) {
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem>
-              <User className="mr-2 h-4 w-4" />
-              Profile
+            <DropdownMenuItem asChild>
+              <Link href="/profile">
+                <User className="mr-2 h-4 w-4" />
+                Profile
+              </Link>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
               className="text-destructive focus:text-destructive"
-              onClick={() => {
-                // Sign out via form POST
-                const form = document.createElement("form");
-                form.method = "POST";
-                form.action = "/api/auth/signout";
-                document.body.appendChild(form);
-                form.submit();
-              }}
+              onClick={() => signOut({ callbackUrl: "/login" })}
             >
               <LogOut className="mr-2 h-4 w-4" />
               Sign out
@@ -180,4 +190,8 @@ export function Header({ user, onMenuToggle }: HeaderProps) {
       </div>
     </header>
   );
+}
+
+function emptySubscribe() {
+  return () => {};
 }
