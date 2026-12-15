@@ -260,3 +260,77 @@ tail -f /opt/homebrew/var/log/bentop-erp.log
 # Check tunnel status
 /opt/homebrew/opt/cloudflared/bin/cloudflared tunnel info bentop-main
 ```
+
+## 11. Database Backups
+
+`scripts/backup-db.sh` dumps the database from the `bentop-erp-db-1` container into
+`~/bentop-backups/bentop_erp-YYYYMMDD-HHMMSS.dump`, checks the file is a readable dump,
+and deletes dumps older than 14 days (`KEEP_DAYS`). A failed run exits non-zero and
+leaves no file behind.
+
+```bash
+# One-off backup (run this before every deploy or schema change)
+cd /Users/oyenai/.openclaw/workspace/Jay/bentop-erp
+scripts/backup-db.sh
+```
+
+### Nightly at 02:30: `~/Library/LaunchAgents/ai.oyenai.bentop-erp-backup.plist`
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>ai.oyenai.bentop-erp-backup</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    </dict>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/oyenai/.openclaw/workspace/Jay/bentop-erp/scripts/backup-db.sh</string>
+    </array>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key><integer>2</integer>
+        <key>Minute</key><integer>30</integer>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>/opt/homebrew/var/log/bentop-erp-backup.log</string>
+    <key>StandardErrorPath</key>
+    <string>/opt/homebrew/var/log/bentop-erp-backup.log</string>
+</dict>
+</plist>
+```
+
+```bash
+launchctl load ~/Library/LaunchAgents/ai.oyenai.bentop-erp-backup.plist
+launchctl start ai.oyenai.bentop-erp-backup      # run once now to test
+tail /opt/homebrew/var/log/bentop-erp-backup.log
+```
+
+Backups on the same Mac mini do not survive a disk failure or theft. Copy
+`~/bentop-backups` somewhere else regularly (e.g. set `BACKUP_DIR` to a synced
+iCloud Drive or Google Drive folder, or an external disk).
+
+### Restore (into an empty database, never over the live one)
+
+```bash
+docker exec bentop-erp-db-1 createdb -U bentop bentop_erp_restore
+docker exec -i bentop-erp-db-1 pg_restore --no-owner -U bentop -d bentop_erp_restore < ~/bentop-backups/<file>.dump
+```
+
+## 12. Reserved Stock Check
+
+`scripts/reconcile-reserved-stock.mjs` recomputes how much stock open sales orders
+(CONFIRMED) and transfers (REQUESTED / APPROVED) should be holding, and compares it with
+each stock row's reserved quantity. It reports by default and only changes data with
+`--apply` (one transaction, an audit log entry per row).
+
+```bash
+node --env-file=.env scripts/reconcile-reserved-stock.mjs           # report
+scripts/backup-db.sh && \
+node --env-file=.env scripts/reconcile-reserved-stock.mjs --apply   # back up, then fix
+```
