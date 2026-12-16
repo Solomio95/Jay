@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import { orderCreateSchema } from "@/lib/validators/sales";
 import { generateOrderNumber } from "@/lib/utils";
 import { handleApiError } from "@/lib/api-error";
+import { mergeRequestedQuantities, reserveStock } from "@/lib/inventory/reservation";
 
 export async function GET(request: NextRequest) {
   try {
@@ -124,43 +125,6 @@ export async function POST(request: NextRequest) {
     }
     const variantMap = new Map(variants.map((v) => [v.id, v]));
   
-    // If confirming, pre-flight stock check at the given location
-    if (data.confirm) {
-      for (const item of data.items) {
-        const available = await prisma.stockLevel.aggregate({
-          where: {
-            productVariantId: item.productVariantId,
-            locationId: data.locationId,
-            batchId: { not: null },
-          },
-          _sum: { quantityOnHand: true },
-        });
-        const onHand = available._sum.quantityOnHand ?? 0;
-        // Also consider currently reserved in other confirmed orders via stockLevel.quantityReserved on aggregate
-        const aggregate = await prisma.stockLevel.findFirst({
-          where: {
-            productVariantId: item.productVariantId,
-            locationId: data.locationId,
-            batchId: null,
-          },
-        });
-        const reserved = aggregate?.quantityReserved ?? 0;
-        const availableForSale = onHand - reserved;
-        if (availableForSale < item.quantity) {
-          const v = variantMap.get(item.productVariantId);
-          return Response.json(
-            {
-              error: {
-                code: "INSUFFICIENT_STOCK",
-                message: `Only ${availableForSale} available for ${v?.sku ?? item.productVariantId}, requested ${item.quantity}`,
-              },
-            },
-            { status: 409 }
-          );
-        }
-      }
-    }
-  
     // Compute totals
     const itemLines = data.items.map((item) => {
       const v = variantMap.get(item.productVariantId)!;
@@ -235,32 +199,17 @@ export async function POST(request: NextRequest) {
         },
       });
   
-      // Reserve stock if confirmed (on aggregate row)
+      // Reserve stock if confirmed. Same-SKU lines are combined, and each
+      // reservation is an atomic check-and-hold, so concurrent orders cannot
+      // oversell. Any shortfall rolls back the whole order.
       if (data.confirm) {
-        for (const item of data.items) {
-          const aggregate = await tx.stockLevel.findFirst({
-            where: {
-              productVariantId: item.productVariantId,
-              locationId: data.locationId,
-              batchId: null,
-            },
+        for (const [productVariantId, quantity] of mergeRequestedQuantities(data.items)) {
+          await reserveStock(tx, {
+            productVariantId,
+            locationId: data.locationId,
+            quantity,
+            itemLabel: variantMap.get(productVariantId)?.sku ?? productVariantId,
           });
-          if (aggregate) {
-            await tx.stockLevel.update({
-              where: { id: aggregate.id },
-              data: { quantityReserved: { increment: item.quantity } },
-            });
-          } else {
-            await tx.stockLevel.create({
-              data: {
-                productVariantId: item.productVariantId,
-                locationId: data.locationId,
-                batchId: null,
-                quantityOnHand: 0,
-                quantityReserved: item.quantity,
-              },
-            });
-          }
         }
       }
   

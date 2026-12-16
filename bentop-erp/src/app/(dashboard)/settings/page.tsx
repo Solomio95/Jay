@@ -4,12 +4,6 @@ import { Badge } from "@/components/ui/badge";
 
 const settingsSections = [
   {
-    title: "Company Profile",
-    description: "Company name, logo, address, and tax ID configuration",
-    href: null,
-    comingSoon: true,
-  },
-  {
     title: "User Management",
     description: "Manage users, roles, and permissions",
     href: "/settings/users",
@@ -31,6 +25,18 @@ const settingsSections = [
     title: "Currency & Exchange Rates",
     description: "Configure currencies and manage exchange rates",
     href: "/settings/currency",
+    comingSoon: false,
+  },
+  {
+    title: "AI Access",
+    description: "Choose who may connect AI apps such as ChatGPT, and disconnect apps. Admin only.",
+    href: "/settings/ai-access",
+    comingSoon: false,
+  },
+  {
+    title: "Audit Log",
+    description: "Full history of all create, update, and delete actions across the system. Admin only.",
+    href: "/settings/audit-log",
     comingSoon: false,
   },
   {

@@ -54,7 +54,9 @@ npm run dev
 ```
 Open http://localhost:3000
 
-## Default login credentials (after seeding)
+## Default login credentials (after seeding — local development only)
+These passwords are public. Never use them, or the seed, on the live server.
+
 | Email | Password | Role |
 |-------|----------|------|
 | admin@bentop.com | admin123 | Admin (full access) |

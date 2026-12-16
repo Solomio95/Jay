@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { SessionProvider } from "@/components/providers/session-provider";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { assistantConfig } from "@/lib/assistant/openai";
 
 export default async function DashboardLayout({
   children,
@@ -21,6 +22,7 @@ export default async function DashboardLayout({
       name: true,
       email: true,
       role: true,
+      aiAccess: true,
     },
   });
 
@@ -36,6 +38,7 @@ export default async function DashboardLayout({
           email: latestUser.email,
           role: latestUser.role,
         }}
+        assistantEnabled={latestUser.aiAccess && assistantConfig().configured}
       >
         {children}
       </DashboardShell>

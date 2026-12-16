@@ -48,6 +48,8 @@ const navItems: NavItem[] = [
       { title: "Stock Levels", href: "/inventory/stock" },
       { title: "Transfers", href: "/inventory/transfers" },
       { title: "Adjustments", href: "/inventory/adjustments" },
+      { title: "Batches", href: "/inventory/batches" },
+      { title: "Alerts", href: "/inventory/alerts" },
       { title: "Reports", href: "/inventory/reports" },
     ],
   },
@@ -97,6 +99,8 @@ const navItems: NavItem[] = [
       { title: "Users & Roles", href: "/settings/users" },
       { title: "Sales Channels", href: "/settings/channels" },
       { title: "Currency", href: "/settings/currency" },
+      { title: "AI Access", href: "/settings/ai-access" },
+      { title: "Audit Log", href: "/settings/audit-log" },
     ],
   },
 ];

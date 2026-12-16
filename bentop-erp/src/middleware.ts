@@ -14,7 +14,8 @@ export default auth((req) => {
 
   if (!req.auth) {
     const loginUrl = new URL("/login", req.nextUrl.origin);
-    loginUrl.searchParams.set("callbackUrl", pathname);
+    // Keep the query string: the AI app sign-in page (/oauth/authorize) needs it after login.
+    loginUrl.searchParams.set("callbackUrl", `${pathname}${req.nextUrl.search}`);
     return NextResponse.redirect(loginUrl);
   }
 
@@ -22,5 +23,5 @@ export default auth((req) => {
 });
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|manifest.json|sw.js).*)"],
+  matcher: ["/((?!api|\\.well-known|_next/static|_next/image|favicon.ico|manifest.json|sw.js).*)"],
 };
