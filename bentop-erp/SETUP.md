@@ -360,4 +360,31 @@ People can connect ChatGPT to the ERP with their own ERP login. It is **off for 
 - Every request re-checks that the person is active and still has AI access, so switching access off or pressing Disconnect takes effect immediately.
 - Connecting, disconnecting and switching access on or off are written to the audit log (`AI_APP_CONNECTED`, `AI_APP_DISCONNECTED`, `AI_ACCESS_ENABLED`, `AI_ACCESS_DISABLED`).
 
-The ERP tools ChatGPT can call (`/api/mcp`) come in the next stage; until then a connection can sign in but has nothing to read.
+### ERP tools for ChatGPT (`/api/mcp`)
+
+`/api/mcp` is a Model Context Protocol server (Streamable HTTP, stateless). Every tool is **read only** and works within the signed-in person's own ERP access:
+
+| Tool | What it answers |
+|------|-----------------|
+| `search_stock` | Stock on hand / reserved / available per location, by parent SKU, child SKU, name or barcode |
+| `low_stock` | SKUs at or below their reorder point, worst first, with suggested reorder quantity |
+| `sales_summary` | Revenue, returns, net, orders and units for a period, by day / channel / location / product (same figures as Reports) |
+| `find_orders` / `get_order` | Order search and full order details with status history |
+| `consignment_balances` | Units still at each partner, their retail value, unpaid and overdue invoices |
+| `list_locations` | The locations the person can see |
+
+**What each role can see**
+| Role | Stock | Sales & orders | Cost / profit | Consignment |
+|------|-------|----------------|---------------|-------------|
+| Admin, Manager | all locations | yes | yes | yes |
+| Staff, Viewer | all locations | yes | no | yes |
+| Supervisor | supervised locations | supervised locations | no | no |
+| Promoter | own locations | no | no | no |
+
+Orders show the customer's name and type only, never phone, email or address. Every tool call is written to the audit log as `AI_TOOL_CALL`, recording the app, the tool and the arguments.
+
+**Connecting ChatGPT (after deploying)**
+1. An admin switches on AI access for the person (Settings → AI Access).
+2. In ChatGPT, add a custom connector / MCP server with URL `https://erp.bentoperp.com/api/mcp` and authentication **OAuth**. Your ChatGPT plan and workspace settings must allow custom connectors.
+3. ChatGPT opens the ERP sign-in. Log in and press **Allow**.
+4. Ask, for example: "How many 10122MNS do we have at the warehouse?" or "What sold best last week?"

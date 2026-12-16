@@ -11,7 +11,7 @@ export type SalesReportFilters = {
   search?: string | null;
 };
 
-type SalesReportOrder = {
+export type SalesReportOrder = {
   id: string;
   createdAt: Date;
   totalAmount: unknown;
@@ -37,31 +37,34 @@ type SalesReportOrder = {
   }>;
 };
 
+/** What the sales report loads for each order. Shared with the AI tools so both agree. */
+export const salesReportOrderInclude = {
+  location: { select: { id: true, name: true } },
+  customer: { select: { id: true, name: true, customerType: true } },
+  salesChannel: { select: { id: true, name: true, type: true } },
+  promoterReturns: { select: { amount: true } },
+  items: {
+    include: {
+      productVariant: {
+        select: {
+          id: true,
+          sku: true,
+          size: true,
+          color: true,
+          product: { select: { id: true, name: true, categoryId: true } },
+        },
+      },
+    },
+  },
+} satisfies Prisma.OrderInclude;
+
 export async function getSalesReport(filters: SalesReportFilters = {}, now = new Date()) {
   const period = resolveSalesReportPeriod(filters, now);
   const where = buildSalesOrderWhere(filters, period.since, period.until);
 
   const orders = await prisma.order.findMany({
     where,
-    include: {
-      location: { select: { id: true, name: true } },
-      customer: { select: { id: true, name: true, customerType: true } },
-      salesChannel: { select: { id: true, name: true, type: true } },
-      promoterReturns: { select: { amount: true } },
-      items: {
-        include: {
-          productVariant: {
-            select: {
-              id: true,
-              sku: true,
-              size: true,
-              color: true,
-              product: { select: { id: true, name: true, categoryId: true } },
-            },
-          },
-        },
-      },
-    },
+    include: salesReportOrderInclude,
     orderBy: { createdAt: "desc" },
   });
 
