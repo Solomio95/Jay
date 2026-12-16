@@ -66,7 +66,11 @@ test("promoters may call only the data their own pages use", () => {
   for (const [p, m] of [["/api/v1/promoter/stock", "GET"], ["/api/v1/promoter/stock-count/x/submit", "POST"], ["/api/v1/profile", "PATCH"], ["/api/v1/assistant/chat", "POST"], ["/api/v1/transfers", "GET"]]) {
     assert.ok(promoterMayCallApi(p, m), `${m} ${p}`);
   }
-  for (const [p, m] of [["/api/v1/orders", "GET"], ["/api/v1/customers", "GET"], ["/api/v1/suppliers", "GET"], ["/api/v1/stock-movements", "GET"], ["/api/v1/purchase-orders", "GET"], ["/api/v1/transfers", "POST"], ["/api/v1/transfers/abc", "GET"], ["/api/v1/stock-counts", "GET"], ["/api/v1/promoterx", "GET"]]) {
+  for (const [p, m] of [["/api/v1/orders", "GET"], ["/api/v1/customers", "GET"], ["/api/v1/suppliers", "GET"], ["/api/v1/stock-movements", "GET"], ["/api/v1/purchase-orders", "GET"], ["/api/v1/transfers", "POST"], ["/api/v1/transfers/abc", "GET"], ["/api/v1/stock-counts", "GET"], ["/api/v1/stock-counts/open", "GET"], ["/api/v1/stock-counts/lookup", "GET"], ["/api/v1/stock-counts/abc/submit", "POST"], ["/api/v1/promoterx", "GET"]]) {
     assert.ok(!promoterMayCallApi(p, m), `${m} ${p}`);
   }
+});
+
+test("promoters cannot open the office count page", () => {
+  assert.ok(!promoterMayOpen("/inventory/count"));
 });

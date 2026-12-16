@@ -26,6 +26,7 @@ export default async function ConsignmentPartnersPage() {
       include: {
         commissionTiers: { where: { isActive: true }, orderBy: { sortOrder: "asc" } },
         overrides: { where: { isActive: true } },
+        locations: { select: { id: true, name: true }, orderBy: { name: "asc" } },
         invoices: {
           select: {
             status: true,
@@ -43,7 +44,7 @@ export default async function ConsignmentPartnersPage() {
     prisma.location.findMany({
       where: { isActive: true, type: "CONSIGNMENT" },
       orderBy: { name: "asc" },
-      select: { id: true, name: true },
+      select: { id: true, name: true, state: true, consignmentPartnerId: true, consignmentPartner: { select: { name: true } } },
     }),
     prisma.product.findMany({
       where: { isActive: true },
@@ -83,6 +84,7 @@ export default async function ConsignmentPartnersPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Partner</TableHead>
+                    <TableHead className="text-right">Counters</TableHead>
                     <TableHead className="text-right">Invoices</TableHead>
                     <TableHead className="text-right">Net</TableHead>
                     <TableHead className="text-right">Paid</TableHead>
@@ -101,6 +103,9 @@ export default async function ConsignmentPartnersPage() {
                         <TableCell>
                           <div className="font-medium">{partner.name}</div>
                           <div className="text-xs text-muted-foreground">{partner.contactPerson ?? partner.contactEmail ?? ""}</div>
+                        </TableCell>
+                        <TableCell className="text-right" title={partner.locations.map((l) => l.name).join(", ")}>
+                          {partner.locations.length}
                         </TableCell>
                         <TableCell className="text-right">{statement.invoiceCount}</TableCell>
                         <TableCell className="text-right">{formatCurrency(statement.netAmount, "MYR")}</TableCell>
@@ -135,7 +140,13 @@ export default async function ConsignmentPartnersPage() {
         <CardContent>
           <ConsignmentPartnerFormClient
             canEdit={canEdit}
-            locations={locations}
+            locations={locations.map((l) => ({
+              id: l.id,
+              name: l.name,
+              state: l.state,
+              partnerId: l.consignmentPartnerId,
+              partnerName: l.consignmentPartner?.name ?? null,
+            }))}
             products={products}
             initialPartners={partners.map((partner) => ({
               id: partner.id,
@@ -143,7 +154,7 @@ export default async function ConsignmentPartnersPage() {
               contactPerson: partner.contactPerson,
               contactPhone: partner.contactPhone,
               contactEmail: partner.contactEmail,
-              locationId: partner.locationId,
+              locationIds: partner.locations.map((l) => l.id),
               paymentTermsDays: partner.paymentTermsDays,
               isActive: partner.isActive,
               tiers: partner.commissionTiers.map((tier) => ({

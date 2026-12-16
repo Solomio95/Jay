@@ -13,7 +13,10 @@ describe("consignment partner detail route helpers", () => {
     assert.deepEqual(buildPartnerDetailArgs("partner-1"), {
       where: { id: "partner-1" },
       include: {
-        location: true,
+        locations: {
+          select: { id: true, name: true, state: true, isActive: true },
+          orderBy: { name: "asc" },
+        },
         commissionTiers: {
           where: { isActive: true },
           orderBy: { sortOrder: "asc" },
@@ -119,6 +122,11 @@ describe("consignment partner detail route helpers", () => {
       },
       consignmentPartner: {
         update: mock.fn(async () => ({ id: "partner-1", name: "New Partner" })),
+        findUniqueOrThrow: mock.fn(async () => ({ id: "partner-1", name: "New Partner", locations: [] })),
+      },
+      location: {
+        findMany: mock.fn(async () => []),
+        updateMany: mock.fn(async () => ({ count: 0 })),
       },
       auditLog: {
         create: mock.fn(async () => ({ id: "audit-1" })),
@@ -140,6 +148,7 @@ describe("consignment partner detail route helpers", () => {
         entityId: "partner-1",
         newValue: {
           name: "New Partner",
+          counterIds: [],
           tierCount: 1,
           overrideCount: 1,
         },

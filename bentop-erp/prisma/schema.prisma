@@ -200,15 +200,19 @@ enum LocationType {
 }
 
 model Location {
-  id            String       @id @default(cuid())
-  name          String
-  type          LocationType
-  address       String?
-  contactPerson String?
-  contactPhone  String?
-  isActive      Boolean      @default(true)
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  id                   String       @id @default(cuid())
+  name                 String
+  type                 LocationType
+  address              String?
+  /// Malaysian state, e.g. "Kedah", for area filters.
+  state                String?
+  contactPerson        String?
+  contactPhone         String?
+  isActive             Boolean      @default(true)
+  /// The consignment partner (often a chain) this counter belongs to.
+  consignmentPartnerId String?
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
 
   stockLevels              StockLevel[]
   movementsFrom            StockMovement[]            @relation("FromLocation")
@@ -220,7 +224,7 @@ model Location {
   consignmentShipmentsFrom ConsignmentShipment[]      @relation("ConsignmentFrom")
   consignmentShipmentsTo   ConsignmentShipment[]      @relation("ConsignmentTo")
   purchaseReceipts         PurchaseReceipt[]
-  consignmentPartner       ConsignmentPartner?
+  consignmentPartner       ConsignmentPartner?        @relation("PartnerCounters", fields: [consignmentPartnerId], references: [id], onDelete: SetNull)
   defaultUsers             User[]                     @relation("UserDefaultLocation")
   supervisors              User[]                     @relation("LocationSupervisors")
   temporaryUsers           UserTemporaryLocation[]
@@ -230,6 +234,7 @@ model Location {
   leaderboardLocations     LeaderboardGroupLocation[]
   stockCounts              StockCount[]
 
+  @@index([consignmentPartnerId])
   @@map("locations")
 }
 
@@ -864,7 +869,10 @@ enum ConsignmentCollectionStatus {
 
 model ConsignmentPartner {
   id                    String   @id @default(cuid())
-  locationId            String?  @unique
+  /// Old one-counter link, kept only so `prisma db push` loses no data. Counters now point at
+  /// their partner (Location.consignmentPartnerId), so one partner (a chain) can have many.
+  /// scripts/migrate-partner-counters.mjs copies old links across once. Not used by the app.
+  legacyLocationId      String?  @unique @map("locationId")
   name                  String
   contactPerson         String?
   contactPhone          String?
@@ -875,7 +883,7 @@ model ConsignmentPartner {
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
-  location        Location?                       @relation(fields: [locationId], references: [id])
+  locations       Location[]                      @relation("PartnerCounters")
   shipments       ConsignmentShipment[]
   commissionTiers ConsignmentCommissionTier[]
   overrides       ConsignmentCommissionOverride[]
@@ -1258,7 +1266,7 @@ model OAuthToken {
 enum StockCountStatus {
   REQUESTED // an admin asked for a count; the counter's promoters can enter it
   SUBMITTED // a promoter sent the count; stock is not changed yet
-  APPROVED  // an admin approved; stock was corrected by the differences
+  APPROVED // an admin approved; stock was corrected by the differences
   CANCELLED // an admin withdrew the request
 }
 
@@ -1293,7 +1301,7 @@ model StockCount {
 /// One SKU in a count. systemQuantity is what the ERP showed when the count was submitted
 /// (never shown to the promoter); approving applies countedQuantity - systemQuantity.
 model StockCountLine {
-  id               String  @id @default(cuid())
+  id               String @id @default(cuid())
   stockCountId     String
   productVariantId String
   countedQuantity  Int

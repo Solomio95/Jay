@@ -74,41 +74,28 @@ describe("buildProductShipmentSummary", () => {
 });
 
 describe("buildPartnerSelectionState", () => {
-  it("sets partner name and locks to the partner location when present", () => {
+  it("locks to the partner's only counter", () => {
     assert.deepEqual(
-      buildPartnerSelectionState(
-        {
-          id: "partner-1",
-          name: "KLCC Pop-up",
-          locationId: "consignee-1",
-        },
-        "consignee-2",
-      ),
-      {
-        partnerId: "partner-1",
-        partnerName: "KLCC Pop-up",
-        toLocationId: "consignee-1",
-        isConsigneeLocked: true,
-      },
+      buildPartnerSelectionState({ id: "partner-1", name: "KLCC Pop-up", locationIds: ["consignee-1"] }, "consignee-2"),
+      { partnerId: "partner-1", partnerName: "KLCC Pop-up", toLocationId: "consignee-1", isConsigneeLocked: true },
     );
   });
 
-  it("keeps the current consignee editable when partner has no location", () => {
+  it("keeps the chosen counter when it belongs to a chain partner", () => {
     assert.deepEqual(
-      buildPartnerSelectionState(
-        {
-          id: "partner-1",
-          name: "KLCC Pop-up",
-          locationId: null,
-        },
-        "consignee-2",
-      ),
-      {
-        partnerId: "partner-1",
-        partnerName: "KLCC Pop-up",
-        toLocationId: "consignee-2",
-        isConsigneeLocked: false,
-      },
+      buildPartnerSelectionState({ id: "p", name: "Billion", locationIds: ["c1", "c2", "c3"] }, "c2"),
+      { partnerId: "p", partnerName: "Billion", toLocationId: "c2", isConsigneeLocked: false },
+    );
+  });
+
+  it("moves to the chain's first counter when the chosen one isn't theirs", () => {
+    assert.equal(buildPartnerSelectionState({ id: "p", name: "Billion", locationIds: ["c1", "c2"] }, "other").toLocationId, "c1");
+  });
+
+  it("keeps the current consignee editable when partner has no counters", () => {
+    assert.deepEqual(
+      buildPartnerSelectionState({ id: "partner-1", name: "KLCC Pop-up", locationIds: [] }, "consignee-2"),
+      { partnerId: "partner-1", partnerName: "KLCC Pop-up", toLocationId: "consignee-2", isConsigneeLocked: false },
     );
   });
 });

@@ -81,6 +81,8 @@ export const consignmentPartnerUpsertSchema = z.object({
   contactPerson: z.string().max(200).optional().nullable(),
   contactPhone: z.string().max(50).optional().nullable(),
   contactEmail: z.string().email().max(200).optional().nullable(),
+  /** The partner's counters. Replaces the old single `locationId`, which is still accepted. */
+  locationIds: z.array(z.string().min(1)).max(500).optional(),
   locationId: z.string().min(1).optional().nullable(),
   paymentTermsDays: z.number().int().nonnegative().optional().nullable(),
   tiers: z.array(consignmentCommissionTierSchema).min(1, "At least one tier is required"),

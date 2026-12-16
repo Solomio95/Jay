@@ -6,6 +6,7 @@ export const locationCreateSchema = z.object({
   name: z.string().min(1, "Name is required").max(100),
   type: z.enum(["WAREHOUSE", "RETAIL_STORE", "CONSIGNMENT"]),
   address: z.string().max(500).optional(),
+  state: z.string().max(60).optional(),
   contactPerson: z.string().max(100).optional(),
   contactPhone: z.string().max(30).optional(),
   isActive: z.boolean().default(true),

@@ -39,11 +39,11 @@ export default async function ConsignmentPartnerStatementPage({
   const partner = await prisma.consignmentPartner.findUnique({
     where: { id },
     include: {
-      location: { select: { name: true } },
+      locations: { select: { name: true }, orderBy: { name: "asc" } },
       invoices: {
         include: {
           report: { select: { reportNumber: true, periodStart: true, periodEnd: true } },
-          shipment: { select: { id: true, shipmentNumber: true } },
+          shipment: { select: { id: true, shipmentNumber: true, toLocation: { select: { name: true } } } },
           payments: { orderBy: [{ paymentDate: "desc" }, { createdAt: "desc" }] },
         },
         orderBy: [{ invoiceDate: "desc" }, { createdAt: "desc" }],
@@ -68,7 +68,13 @@ export default async function ConsignmentPartnerStatementPage({
         <div>
           <h2 className="text-2xl font-bold tracking-tight">{partner.name} Statement</h2>
           <p className="text-muted-foreground">
-            Invoice collection status for {partner.location?.name ?? "this consignment partner"}.
+            Invoice collection status
+            {partner.locations.length === 1
+              ? ` for ${partner.locations[0].name}`
+              : partner.locations.length > 1
+                ? ` across ${partner.locations.length} counters`
+                : ""}
+            .
           </p>
         </div>
       </div>
@@ -98,7 +104,7 @@ export default async function ConsignmentPartnerStatementPage({
                     <TableHead>Invoice</TableHead>
                     <TableHead>Date</TableHead>
                     <TableHead>Report Period</TableHead>
-                    <TableHead>Shipment</TableHead>
+                    <TableHead>Shipment / Counter</TableHead>
                     <TableHead className="text-right">Net</TableHead>
                     <TableHead className="text-right">Paid</TableHead>
                     <TableHead className="text-right">Outstanding</TableHead>
@@ -126,6 +132,7 @@ export default async function ConsignmentPartnerStatementPage({
                           <Link href={`/consignment/shipments/${invoice.shipment.id}`} className="hover:underline">
                             {invoice.shipment.shipmentNumber}
                           </Link>
+                          <span className="block font-sans text-muted-foreground">{invoice.shipment.toLocation.name}</span>
                         </TableCell>
                         <TableCell className="text-right">{formatCurrency(Number(invoice.netAmount), "MYR")}</TableCell>
                         <TableCell className="text-right text-emerald-700">{formatCurrency(paidAmount, "MYR")}</TableCell>

@@ -31,6 +31,9 @@ type Location = {
   name: string;
   type: LocationType;
   address: string | null;
+  state: string | null;
+  /** The consignment partner (chain) this counter belongs to. */
+  partnerName: string | null;
   contactPerson: string | null;
   contactPhone: string | null;
   isActive: boolean;
@@ -56,6 +59,7 @@ export function LocationManagerClient({ initialLocations }: Props) {
     name: "",
     type: "WAREHOUSE" as LocationType,
     address: "",
+    state: "",
     contactPerson: "",
     contactPhone: "",
     isActive: true,
@@ -69,6 +73,7 @@ export function LocationManagerClient({ initialLocations }: Props) {
       name: "",
       type: "WAREHOUSE",
       address: "",
+      state: "",
       contactPerson: "",
       contactPhone: "",
       isActive: true,
@@ -83,6 +88,7 @@ export function LocationManagerClient({ initialLocations }: Props) {
       name: loc.name,
       type: loc.type,
       address: loc.address || "",
+      state: loc.state || "",
       contactPerson: loc.contactPerson || "",
       contactPhone: loc.contactPhone || "",
       isActive: loc.isActive,
@@ -99,6 +105,7 @@ export function LocationManagerClient({ initialLocations }: Props) {
       name: form.name,
       type: form.type,
       address: form.address || undefined,
+      state: form.state || undefined,
       contactPerson: form.contactPerson || undefined,
       contactPhone: form.contactPhone || undefined,
       isActive: form.isActive,
@@ -184,10 +191,20 @@ export function LocationManagerClient({ initialLocations }: Props) {
                         </Button>
                       </div>
                       <div className="space-y-1 text-xs text-muted-foreground">
-                        {loc.address && (
+                        {(loc.address || loc.state) && (
                           <div className="flex items-start gap-1.5">
                             <MapPin className="h-3 w-3 mt-0.5 flex-shrink-0" />
-                            <span className="line-clamp-2">{loc.address}</span>
+                            <span className="line-clamp-2">
+                              {[loc.address, loc.state && !loc.address?.includes(loc.state) ? loc.state : null]
+                                .filter(Boolean)
+                                .join(", ")}
+                            </span>
+                          </div>
+                        )}
+                        {loc.partnerName && (
+                          <div className="flex items-center gap-1.5">
+                            <Handshake className="h-3 w-3" />
+                            <span>{loc.partnerName}</span>
                           </div>
                         )}
                         {loc.contactPerson && (
@@ -260,6 +277,17 @@ export function LocationManagerClient({ initialLocations }: Props) {
                 onChange={(e) => setForm({ ...form, address: e.target.value })}
                 rows={2}
                 placeholder="Street, city, postcode"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="state">State</Label>
+              <Input
+                id="state"
+                value={form.state}
+                onChange={(e) => setForm({ ...form, state: e.target.value })}
+                placeholder="e.g. Kedah"
+                maxLength={60}
               />
             </div>
 

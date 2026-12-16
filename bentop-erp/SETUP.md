@@ -476,3 +476,32 @@ launchctl kickstart -k gui/501/ai.oyenai.bentop-erp
 Rollback is the same as section 14. The two new tables are unused by older code.
 
 **First count tip.** Each promoter needs their own login with their counter set as home location (Settings → Users). A shared promoter login works, but the count then can't say who counted.
+
+## 16. Counter setup: partner chains, counter import, office counts
+
+**One partner, many counters.** A partner (for example a supermarket chain) can now own any number of consignment counters. On Consignment → Partners, tick the partner's counters in the **Counters** list. A counter belongs to one partner at most: counters already with another partner are greyed out, and the ERP refuses to move them silently; untick them on the other partner first. Shipments to a partner's counter are checked against that list. The partner statement covers all of the partner's counters and shows which counter each shipment went to.
+
+**Counter import (Inventory → Reports → CSV import, type *locations*).** The template now has these columns:
+
+| Column | Notes |
+|---|---|
+| `name` | Matched ignoring capitals. An existing counter is updated and keeps its spelling; a new one is created. |
+| `type` | `CONSIGNMENT`, `RETAIL_STORE` or `WAREHOUSE`. A counter that belongs to a partner must stay `CONSIGNMENT`. |
+| `address`, `state`, `contactPerson`, `contactPhone` | Optional. Blank cells leave an existing counter's value unchanged. |
+| `isActive` | `yes`/`no` (also `y/n`, `true/false`, `1/0`, `active/inactive`). Blank = active for new counters, unchanged for existing ones. |
+| `partnerName` | Optional, `CONSIGNMENT` only. The partner must already exist. A counter already with a different partner is refused. |
+| `supervisorEmails` | Optional; several separated by `;`. Each must be an active **SUPERVISOR** login. Supervisors are added, never removed. |
+
+Order: **1)** create the partners, **2)** create the supervisor logins, **3)** import the counters file. Always press **Validate** first: it lists every problem row and says how many counters would be created and updated. A file with any problem row imports nothing. A real import needs the `IMPORT` confirmation. Only admins and managers can import.
+
+**Office stock counts.** Admins, managers and staff can count any location (for example HQ Warehouse Kedah) at Inventory → **Count Stock**, using the same blind count screen promoters use. Requesting and approving counts stay admin-only (Inventory → Stock Counts), and the count records who submitted it.
+
+**Deploying this update.** Back up first (section 11). Then:
+```bash
+npx prisma generate && npx prisma db push          # adds locations.state and locations.consignmentPartnerId; drops nothing
+node scripts/migrate-partner-counters.mjs          # report only: lists each partner's old counter link
+node scripts/migrate-partner-counters.mjs --apply  # copies those links into the new field (safe to run twice)
+npm run build
+launchctl kickstart -k gui/501/ai.oyenai.bentop-erp
+```
+Run the `--apply` step before people use the Partners page, or existing partners will show no counters (and shipments to them won't be checked) until it runs. The old link column stays in the database untouched, so rollback is the same as section 14.

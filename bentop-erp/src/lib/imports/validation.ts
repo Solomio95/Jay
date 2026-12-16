@@ -19,13 +19,34 @@ const schemas: Record<ImportType, z.ZodTypeAny> = {
     baseCostMyr: numericString("baseCostMyr"),
     sellingPriceMyr: numericString("sellingPriceMyr"),
   }),
-  locations: z.object({
-    name: z.string().trim().min(1),
-    type: z.enum(["WAREHOUSE", "RETAIL_STORE", "CONSIGNMENT"]),
-    address: z.string().trim().optional(),
-    contactPerson: z.string().trim().optional(),
-    contactPhone: z.string().trim().optional(),
-  }),
+  locations: z
+    .object({
+      name: z.string().trim().min(1).max(100),
+      type: z.enum(["WAREHOUSE", "RETAIL_STORE", "CONSIGNMENT"]),
+      address: z.string().trim().max(300).optional(),
+      state: z.string().trim().max(60).optional(),
+      contactPerson: z.string().trim().optional(),
+      contactPhone: z.string().trim().optional(),
+      isActive: z
+        .string()
+        .trim()
+        .optional()
+        .refine((value) => !value || parseYesNo(value) !== null, {
+          message: "isActive must be yes or no (blank means yes)",
+        }),
+      partnerName: z.string().trim().max(200).optional(),
+      supervisorEmails: z
+        .string()
+        .trim()
+        .optional()
+        .refine((value) => splitList(value).every((email) => z.email().safeParse(email).success), {
+          message: "supervisorEmails must be email addresses separated by ;",
+        }),
+    })
+    .refine((row) => !row.partnerName || row.type === "CONSIGNMENT", {
+      message: "Only CONSIGNMENT counters can have a partnerName",
+      path: ["partnerName"],
+    }),
   "consignment-partners": z.object({
     name: z.string().trim().min(1),
     locationName: z.string().trim().optional(),
@@ -90,8 +111,42 @@ function uniqueRowKey(type: ImportType, row: Record<string, string>) {
 }
 
 export function importTemplateHeaders(type: ImportType) {
-  return Object.keys((schemas[type] as z.ZodObject<Record<string, z.ZodTypeAny>>).shape);
+  return Object.keys(objectSchema(schemas[type]).shape);
 }
+
+/** The object schema under any .refine() wrappers (Zod 4 keeps refinements on the object itself). */
+function objectSchema(schema: z.ZodTypeAny) {
+  return schema as unknown as z.ZodObject<Record<string, z.ZodTypeAny>>;
+}
+
+/** "yes"/"no" style cells. Returns null for anything else. */
+export function parseYesNo(value: string) {
+  const v = value.trim().toLowerCase();
+  if (["yes", "y", "true", "1", "active"].includes(v)) return true;
+  if (["no", "n", "false", "0", "inactive"].includes(v)) return false;
+  return null;
+}
+
+/** A cell holding several values separated by ; , or | (e.g. supervisor emails). */
+export function splitList(value: string | undefined) {
+  return (value ?? "")
+    .split(/[;,|]/)
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
+/** Adds errors found outside the row itself (e.g. an unknown partner) to a validation result. */
+export function mergeImportErrors(
+  validation: ReturnType<typeof validateImportRows>,
+  extra: ImportValidationError[],
+) {
+  const byRow = new Map<number, string[]>();
+  for (const e of [...validation.errors, ...extra]) byRow.set(e.rowNumber, [...(byRow.get(e.rowNumber) ?? []), ...e.messages]);
+  const errors = [...byRow.entries()].sort(([a], [b]) => a - b).map(([rowNumber, messages]) => ({ rowNumber, messages }));
+  return { ...validation, validRows: validation.totalRows - errors.length, invalidRows: errors.length, errors };
+}
+
+export type { ImportValidationError };
 
 function numericString(fieldName: string) {
   return z

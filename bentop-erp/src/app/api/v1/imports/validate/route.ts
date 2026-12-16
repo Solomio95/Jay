@@ -2,7 +2,9 @@ import { NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-error";
 import { parseCsv } from "@/lib/csv/csv";
-import { validateImportRows, type ImportType } from "@/lib/imports/validation";
+import { prisma } from "@/lib/db";
+import { mergeImportErrors, validateImportRows, type ImportType } from "@/lib/imports/validation";
+import { checkLocationImportReferences } from "@/lib/imports/locations";
 import { canManageImports, forbiddenResponse } from "@/lib/permissions";
 
 const allowedTypes = ["product-variants", "locations", "consignment-partners", "opening-stock"] as const;
@@ -28,7 +30,13 @@ export async function POST(request: NextRequest) {
     }
 
     const rows = parseCsv(csv);
-    return Response.json({ data: validateImportRows(type as ImportType, rows) });
+    const validation = validateImportRows(type as ImportType, rows);
+    if (type === "locations") {
+      // Partners and supervisors named in the file must already exist.
+      const refs = await checkLocationImportReferences(prisma, rows);
+      return Response.json({ data: { ...mergeImportErrors(validation, refs.errors), preview: refs.preview } });
+    }
+    return Response.json({ data: validation });
   } catch (error) {
     return handleApiError(error);
   }

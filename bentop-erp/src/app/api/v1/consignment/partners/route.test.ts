@@ -20,7 +20,10 @@ describe("consignment partner collection route helpers", () => {
     assert.deepEqual(buildPartnerListArgs(), {
       where: { isActive: true },
       include: {
-        location: true,
+        locations: {
+          select: { id: true, name: true, state: true, isActive: true },
+          orderBy: { name: "asc" },
+        },
         commissionTiers: {
           where: { isActive: true },
           orderBy: { sortOrder: "asc" },
@@ -39,7 +42,7 @@ describe("consignment partner collection route helpers", () => {
       contactPerson: "Amira",
       contactPhone: "+60120000000",
       contactEmail: "amira@example.com",
-      locationId: "location-1",
+      locationIds: ["location-1"],
       paymentTermsDays: 30,
       tiers: [
         {
@@ -99,6 +102,11 @@ describe("consignment partner collection route helpers", () => {
     const tx = {
       consignmentPartner: {
         create: mock.fn(async () => ({ id: "partner-1", name: "KLCC Pop-up" })),
+        findUniqueOrThrow: mock.fn(async () => ({ id: "partner-1", name: "KLCC Pop-up", locations: [] })),
+      },
+      location: {
+        findMany: mock.fn(async () => []),
+        updateMany: mock.fn(async () => ({ count: 0 })),
       },
       auditLog: {
         create: mock.fn(async () => ({ id: "audit-1" })),
@@ -120,6 +128,7 @@ describe("consignment partner collection route helpers", () => {
         entityId: "partner-1",
         newValue: {
           name: "KLCC Pop-up",
+          counterIds: [],
           tierCount: 1,
           overrideCount: 1,
         },

@@ -533,7 +533,7 @@ const consignmentBalances = defineTool({
           partnerId: true,
           netAmount: true,
           dueDate: true,
-          partner: { select: { name: true, location: { select: { name: true } } } },
+          partner: { select: { name: true, locations: { select: { name: true } } } },
           payments: { select: { amount: true } },
         },
       }),
@@ -551,7 +551,13 @@ const consignmentBalances = defineTool({
       oldest_due_date: string | null;
     };
     const rows = new Map<string, Row>();
-    const row = (key: string, partner: string, location: string | null) => {
+    // A partner (chain) can have many counters; "location" names the counter, or says how many.
+    const counters = new Map<string, Set<string>>();
+    const row = (key: string, partner: string, locations: string[]) => {
+      const names = counters.get(key) ?? new Set<string>();
+      for (const n of locations) names.add(n);
+      counters.set(key, names);
+      const location = names.size === 0 ? null : names.size === 1 ? [...names][0] : `${names.size} counters`;
       const r = rows.get(key) ?? {
         partner,
         location,
@@ -563,12 +569,13 @@ const consignmentBalances = defineTool({
         overdue: 0,
         oldest_due_date: null,
       };
+      r.location = location;
       rows.set(key, r);
       return r;
     };
 
     for (const s of shipments) {
-      const r = row(s.partnerId ?? `name:${s.partnerName}`, s.partnerName, s.toLocation.name);
+      const r = row(s.partnerId ?? `name:${s.partnerName}`, s.partnerName, [s.toLocation.name]);
       r.open_shipments += 1;
       for (const i of s.items) {
         const remaining = Math.max(0, i.quantityShipped - i.quantitySold - i.quantityReturned);
@@ -577,7 +584,7 @@ const consignmentBalances = defineTool({
       }
     }
     for (const inv of invoices) {
-      const r = row(inv.partnerId, inv.partner.name, inv.partner.location?.name ?? null);
+      const r = row(inv.partnerId, inv.partner.name, inv.partner.locations.map((l) => l.name));
       const paid = inv.payments.reduce((s, p) => s + num(p.amount), 0);
       const balance = Math.max(0, num(inv.netAmount) - paid);
       if (balance <= 0) continue;

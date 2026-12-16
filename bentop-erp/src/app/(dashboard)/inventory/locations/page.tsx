@@ -4,7 +4,7 @@ import { LocationManagerClient } from "@/components/inventory/location-manager-c
 
 export default async function LocationsPage() {
   const locations = await prisma.location.findMany({
-    include: { _count: { select: { stockLevels: true } } },
+    include: { _count: { select: { stockLevels: true } }, consignmentPartner: { select: { name: true } } },
     orderBy: [{ type: "asc" }, { name: "asc" }],
   });
 
@@ -31,6 +31,8 @@ export default async function LocationsPage() {
               name: l.name,
               type: l.type,
               address: l.address,
+              state: l.state,
+              partnerName: l.consignmentPartner?.name ?? null,
               contactPerson: l.contactPerson,
               contactPhone: l.contactPhone,
               isActive: l.isActive,

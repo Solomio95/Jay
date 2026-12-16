@@ -40,7 +40,7 @@ type PartnerRow = {
   contactPerson: string | null;
   contactPhone: string | null;
   contactEmail: string | null;
-  locationId: string | null;
+  locationIds: string[];
   paymentTermsDays: number | null;
   isActive: boolean;
   tiers: TierForm[];
@@ -50,6 +50,10 @@ type PartnerRow = {
 type LocationOption = {
   id: string;
   name: string;
+  state: string | null;
+  /** The partner this counter already belongs to, if any. */
+  partnerId: string | null;
+  partnerName: string | null;
 };
 
 type ProductOption = {
@@ -90,7 +94,7 @@ function blankForm() {
     contactPerson: "",
     contactPhone: "",
     contactEmail: "",
-    locationId: "",
+    locationIds: [] as string[],
     paymentTermsDays: "",
     tiers: DEFAULT_TIERS.map((tier) => ({ ...tier })),
     overrides: [] as OverrideForm[],
@@ -156,7 +160,7 @@ export function ConsignmentPartnerFormClient({
       contactPerson: emptyToNull(form.contactPerson),
       contactPhone: emptyToNull(form.contactPhone),
       contactEmail: emptyToNull(form.contactEmail),
-      locationId: emptyToNull(form.locationId),
+      locationIds: form.locationIds,
       paymentTermsDays: form.paymentTermsDays ? Number(form.paymentTermsDays) : null,
       tiers: form.tiers.map((tier, index) => ({
         name: tier.name.trim(),
@@ -268,27 +272,14 @@ export function ConsignmentPartnerFormClient({
                 onChange={(event) => setForm({ ...form, name: event.target.value })}
               />
             </div>
-            <div className="space-y-2">
-              <Label>Linked Consignment Location</Label>
-              <Select
-                value={form.locationId || "_none"}
+            <div className="space-y-2 md:col-span-2">
+              <CounterPicker
+                locations={locations}
+                partnerId={editingId}
+                selected={form.locationIds}
                 disabled={!canEdit}
-                onValueChange={(value) =>
-                  setForm({ ...form, locationId: value === "_none" ? "" : value })
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="_none">No fixed location</SelectItem>
-                  {locations.map((location) => (
-                    <SelectItem key={location.id} value={location.id}>
-                      {location.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                onChange={(locationIds) => setForm({ ...form, locationIds })}
+              />
             </div>
             <div className="space-y-2">
               <Label>Payment Terms (days)</Label>
@@ -558,7 +549,7 @@ function formFromPartner(partner: PartnerRow) {
     contactPerson: partner.contactPerson ?? "",
     contactPhone: partner.contactPhone ?? "",
     contactEmail: partner.contactEmail ?? "",
-    locationId: partner.locationId ?? "",
+    locationIds: [...partner.locationIds],
     paymentTermsDays:
       partner.paymentTermsDays !== null && partner.paymentTermsDays !== undefined
         ? String(partner.paymentTermsDays)
@@ -571,4 +562,70 @@ function formFromPartner(partner: PartnerRow) {
 function emptyToNull(value: string) {
   const trimmed = value.trim();
   return trimmed ? trimmed : null;
+}
+
+/** Pick the counters a partner (often a chain) runs. A counter belongs to one partner at a time. */
+function CounterPicker({
+  locations,
+  partnerId,
+  selected,
+  disabled,
+  onChange,
+}: {
+  locations: LocationOption[];
+  partnerId: string | null;
+  selected: string[];
+  disabled: boolean;
+  onChange: (ids: string[]) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const shown = locations.filter(
+    (l) => !q || l.name.toLowerCase().includes(q) || (l.state ?? "").toLowerCase().includes(q),
+  );
+  const toggle = (id: string) =>
+    onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <Label>Counters ({selected.length})</Label>
+        <Input
+          className="h-8 max-w-56"
+          placeholder="Filter counters or state"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </div>
+      <div className="max-h-56 overflow-y-auto rounded-md border divide-y">
+        {shown.length === 0 ? (
+          <p className="p-3 text-sm text-muted-foreground">No consignment counters match.</p>
+        ) : (
+          shown.map((l) => {
+            const elsewhere = l.partnerId !== null && l.partnerId !== partnerId && !selected.includes(l.id);
+            return (
+              <label
+                key={l.id}
+                className={`flex items-center gap-2 px-3 py-1.5 text-sm ${elsewhere ? "text-muted-foreground" : "cursor-pointer"}`}
+              >
+                <input
+                  type="checkbox"
+                  checked={selected.includes(l.id)}
+                  disabled={disabled || elsewhere}
+                  onChange={() => toggle(l.id)}
+                />
+                <span className="flex-1">{l.name}</span>
+                <span className="text-xs text-muted-foreground">
+                  {elsewhere ? `with ${l.partnerName}` : (l.state ?? "")}
+                </span>
+              </label>
+            );
+          })
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        A chain can run many counters. Counters already with another partner are greyed out; remove them there first.
+      </p>
+    </div>
+  );
 }
