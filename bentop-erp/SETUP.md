@@ -388,3 +388,18 @@ Orders show the customer's name and type only, never phone, email or address. Ev
 2. In ChatGPT, add a custom connector / MCP server with URL `https://erp.bentoperp.com/api/mcp` and authentication **OAuth**. Your ChatGPT plan and workspace settings must allow custom connectors.
 3. ChatGPT opens the ERP sign-in. Log in and press **Allow**.
 4. Ask, for example: "How many 10122MNS do we have at the warehouse?" or "What sold best last week?"
+
+### "Ask AI" assistant inside the ERP
+
+A chat panel ("Ask AI" button, bottom right) answers questions using the **same read-only tools and role limits** as the ChatGPT connector. It shows only for people whose AI access is on, and only once an OpenAI API key is set.
+
+**Turning it on (after deploying)**
+1. Create an API key at platform.openai.com. API usage is billed separately from any ChatGPT subscription. Set a monthly budget limit there.
+2. Add it to the server's `.env`: `OPENAI_API_KEY="sk-..."`. Optional settings:
+   - `OPENAI_MODEL`: the model to use (default `gpt-5-mini`).
+   - `ASSISTANT_QUESTIONS_PER_HOUR`: per-person limit (default 60).
+3. Restart the ERP. Settings → AI Access then shows the assistant as **Ready**.
+
+**What is sent to OpenAI:** the question, the conversation so far, and the results of the ERP lookups the assistant makes (product, stock, sales and order figures, customer names). Never passwords, customer phone numbers, emails or addresses.
+
+Every lookup is logged as `AI_TOOL_CALL` via "ERP assistant". If the AI service fails, people see a short "try again" message, and the error details go to the server log.

@@ -7,25 +7,25 @@ import type { AgentScope } from "./scope";
 
 const MAX_LOGGED_ARG_CHARS = 1000;
 
-function textResult(data: unknown, isError = false): ToolCallResult {
-  return {
-    content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data) }],
-    ...(isError ? { isError: true } : { structuredContent: data }),
-  };
-}
+/** Who is asking, for the audit log: "ChatGPT" via a connection, or the in-app assistant. */
+export type ToolAudit = { userId: string; via: string; entityType: string; entityId: string };
 
-/** Every tool call is written to the audit log under the person who connected the app. */
-async function logToolCall(agent: AgentContext, tool: string, args: unknown, outcome: string) {
+export type ToolRun =
+  | { ok: true; data: unknown }
+  | { ok: false; message: string; outcome: "invalid_arguments" | "refused" | "error" }
+  | null;
+
+async function logToolCall(audit: ToolAudit, tool: string, args: unknown, outcome: string) {
   let argText = JSON.stringify(args ?? {});
   if (argText.length > MAX_LOGGED_ARG_CHARS) argText = `${argText.slice(0, MAX_LOGGED_ARG_CHARS)}…`;
   try {
     await prisma.auditLog.create({
       data: {
-        userId: agent.user.id,
+        userId: audit.userId,
         action: "AI_TOOL_CALL",
-        entityType: "AIConnection",
-        entityId: agent.grantId,
-        newValue: { via: agent.clientName, tool, arguments: argText, outcome },
+        entityType: audit.entityType,
+        entityId: audit.entityId,
+        newValue: { via: audit.via, tool, arguments: argText, outcome },
       },
     });
   } catch (error) {
@@ -33,33 +33,52 @@ async function logToolCall(agent: AgentContext, tool: string, args: unknown, out
   }
 }
 
+/** Runs one read-only ERP tool within the person's scope and audits it. null = no such tool. */
+export async function runErpTool(
+  name: string,
+  rawArgs: unknown,
+  ctx: { scope: AgentScope; now: Date; audit: ToolAudit }
+): Promise<ToolRun> {
+  const tool = findTool(name);
+  if (!tool) return null;
+
+  const parsed = tool.input.safeParse(rawArgs ?? {});
+  if (!parsed.success) {
+    await logToolCall(ctx.audit, name, rawArgs, "invalid_arguments");
+    return { ok: false, outcome: "invalid_arguments", message: `Invalid arguments: ${z.prettifyError(parsed.error)}` };
+  }
+
+  try {
+    const data = await tool.handler(parsed.data, { scope: ctx.scope, now: ctx.now });
+    await logToolCall(ctx.audit, name, parsed.data, "ok");
+    return { ok: true, data };
+  } catch (error) {
+    if (error instanceof ToolError) {
+      await logToolCall(ctx.audit, name, parsed.data, "refused");
+      return { ok: false, outcome: "refused", message: error.message };
+    }
+    console.error(`ERP tool ${name} failed:`, error);
+    await logToolCall(ctx.audit, name, parsed.data, "error");
+    return {
+      ok: false,
+      outcome: "error",
+      message: "The ERP hit an error running this tool. Try again, or ask an admin to check the server log.",
+    };
+  }
+}
+
+function toMcpResult(run: Exclude<ToolRun, null>): ToolCallResult {
+  if (run.ok) return { content: [{ type: "text", text: JSON.stringify(run.data) }], structuredContent: run.data };
+  return { content: [{ type: "text", text: run.message }], isError: true };
+}
+
 export function buildMcpHandlers(agent: AgentContext, scope: AgentScope, now = new Date()): McpHandlers {
+  const audit: ToolAudit = { userId: agent.user.id, via: agent.clientName, entityType: "AIConnection", entityId: agent.grantId };
   return {
     listTools: toolListing,
     callTool: async (name, rawArgs) => {
-      const tool = findTool(name);
-      if (!tool) return null;
-
-      const parsed = tool.input.safeParse(rawArgs);
-      if (!parsed.success) {
-        const message = `Invalid arguments: ${z.prettifyError(parsed.error)}`;
-        await logToolCall(agent, name, rawArgs, "invalid_arguments");
-        return textResult(message, true);
-      }
-
-      try {
-        const data = await tool.handler(parsed.data, { scope, now });
-        await logToolCall(agent, name, parsed.data, "ok");
-        return textResult(data);
-      } catch (error) {
-        if (error instanceof ToolError) {
-          await logToolCall(agent, name, parsed.data, "refused");
-          return textResult(error.message, true);
-        }
-        console.error(`MCP tool ${name} failed:`, error);
-        await logToolCall(agent, name, parsed.data, "error");
-        return textResult("The ERP hit an error running this tool. Try again, or ask an admin to check the server log.", true);
-      }
+      const run = await runErpTool(name, rawArgs, { scope, now, audit });
+      return run ? toMcpResult(run) : null;
     },
   };
 }

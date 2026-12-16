@@ -5,6 +5,7 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
 import { MobileBottomNav } from "@/components/layout/mobile-nav";
 import { InstallPrompt } from "@/components/pwa/install-prompt";
+import { AssistantPanel } from "@/components/assistant/assistant-panel";
 
 type DashboardShellProps = {
   user: {
@@ -13,9 +14,11 @@ type DashboardShellProps = {
     role: string;
   };
   children: React.ReactNode;
+  /** Show the "Ask AI" assistant (person has AI access and the server has an AI key). */
+  assistantEnabled?: boolean;
 };
 
-export function DashboardShell({ user, children }: DashboardShellProps) {
+export function DashboardShell({ user, children, assistantEnabled = false }: DashboardShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
@@ -50,6 +53,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
 
       <MobileBottomNav role={user.role} />
       <InstallPrompt />
+      {assistantEnabled && <AssistantPanel userName={user.name} />}
     </div>
   );
 }
