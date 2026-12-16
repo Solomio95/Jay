@@ -40,6 +40,7 @@ const pathLabels: Record<string, string> = {
   "/inventory/transfers": "Transfers",
   "/inventory/transfers/new": "New Transfer",
   "/inventory/adjustments": "Adjustments",
+  "/inventory/stock-counts": "Stock Counts",
   "/inventory/reports": "Reports",
   "/sales": "Sales Overview",
   "/sales/orders": "Orders",
@@ -64,7 +65,20 @@ const pathLabels: Record<string, string> = {
   "/settings/users": "Users & Roles",
   "/settings/channels": "Sales Channels",
   "/settings/currency": "Currency & Exchange Rates",
+  "/settings/ai-access": "AI Access",
+  "/promoter": "Promoter",
+  "/promoter/sales": "Sales History",
+  "/promoter/sales/new": "New Sale",
+  "/promoter/returns": "Returns",
+  "/promoter/stock": "Stock",
+  "/promoter/count": "Stock Count",
+  "/promoter/transfers": "Transfers",
+  "/promoter/leaderboard": "Leaderboard",
+  "/promoter/reports": "Promoter Reports",
 };
+
+/** Database ids (cuid) in a URL read as "Details" rather than a jumble of letters. */
+const looksLikeId = (segment: string) => /^c[a-z0-9]{20,}$/.test(segment);
 
 function getBreadcrumbs(pathname: string) {
   const segments = pathname.split("/").filter(Boolean);
@@ -73,7 +87,8 @@ function getBreadcrumbs(pathname: string) {
   let currentPath = "";
   for (const segment of segments) {
     currentPath += `/${segment}`;
-    const label = pathLabels[currentPath] || segment.charAt(0).toUpperCase() + segment.slice(1);
+    const label =
+      pathLabels[currentPath] || (looksLikeId(segment) ? "Details" : segment.charAt(0).toUpperCase() + segment.slice(1));
     crumbs.push({ label, href: currentPath });
   }
 

@@ -48,6 +48,7 @@ const navItems: NavItem[] = [
       { title: "Stock Levels", href: "/inventory/stock" },
       { title: "Transfers", href: "/inventory/transfers" },
       { title: "Adjustments", href: "/inventory/adjustments" },
+      { title: "Stock Counts", href: "/inventory/stock-counts" },
       { title: "Batches", href: "/inventory/batches" },
       { title: "Alerts", href: "/inventory/alerts" },
       { title: "Reports", href: "/inventory/reports" },
@@ -127,6 +128,11 @@ const promoterNavItems: NavItem[] = [
     icon: <Boxes className="h-5 w-5" />,
   },
   {
+    title: "Stock Count",
+    href: "/promoter/count",
+    icon: <ClipboardCheck className="h-5 w-5" />,
+  },
+  {
     title: "Transfers",
     href: "/promoter/transfers",
     icon: <ArrowLeftRight className="h-5 w-5" />,
@@ -149,6 +155,7 @@ export function Sidebar({
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const [collapsed, setCollapsed] = useState(false);
   const items = role === "PROMOTER" ? promoterNavItems : navItems;
+  const homeHref = role === "PROMOTER" ? "/promoter/sales/new" : "/";
   const activePathname = mounted ? pathname : "";
 
   const isActive = (href: string) => {
@@ -169,7 +176,7 @@ export function Sidebar({
         {/* Logo */}
         <div className="flex items-center h-16 px-4 border-b border-sidebar-border">
           {!collapsed && (
-            <Link href="/" className="flex items-center gap-2">
+            <Link href={homeHref} className="flex items-center gap-2">
               <Store className="h-7 w-7 text-blue-400" />
               <div>
                 <h1 className="text-base font-bold tracking-tight">Bentop</h1>
@@ -178,7 +185,7 @@ export function Sidebar({
             </Link>
           )}
           {collapsed && (
-            <Link href="/" className="mx-auto">
+            <Link href={homeHref} className="mx-auto">
               <Store className="h-7 w-7 text-blue-400" />
             </Link>
           )}

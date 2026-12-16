@@ -11,6 +11,7 @@ import {
   Settings,
   RotateCcw,
   Trophy,
+  ClipboardCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +27,7 @@ const promoterItems = [
   { title: "Sale", href: "/promoter/sales/new", icon: ShoppingCart },
   { title: "Return", href: "/promoter/returns", icon: RotateCcw },
   { title: "Stock", href: "/promoter/stock", icon: Boxes },
+  { title: "Count", href: "/promoter/count", icon: ClipboardCheck },
   { title: "Board", href: "/promoter/leaderboard", icon: Trophy },
 ];
 
