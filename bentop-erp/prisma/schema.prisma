@@ -32,6 +32,8 @@ model User {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
   lastLoginAt       DateTime?
+  /// Admin-controlled: may this person connect AI apps (e.g. ChatGPT) to the ERP?
+  aiAccess          Boolean   @default(false)
 
   defaultLocation                       Location?                       @relation("UserDefaultLocation", fields: [defaultLocationId], references: [id])
   supervisedLocations                   Location[]                      @relation("LocationSupervisors")
@@ -55,6 +57,8 @@ model User {
   consignmentReportsFinalized           ConsignmentReport[]             @relation("ConsignmentReportFinalizedBy")
   consignmentInvoicePaymentsCreated     ConsignmentInvoicePayment[]     @relation("ConsignmentInvoicePaymentCreatedBy")
   consignmentCollectionFollowUpsCreated ConsignmentCollectionFollowUp[] @relation("ConsignmentCollectionFollowUpCreatedBy")
+  oauthAuthorizationCodes               OAuthAuthorizationCode[]
+  oauthGrants                           OAuthGrant[]
 
   @@map("users")
 }
@@ -1162,4 +1166,84 @@ model ExchangeRate {
 
   @@index([fromCurrency, toCurrency, effectiveDate])
   @@map("exchange_rates")
+}
+
+// ─── AI app access (OAuth 2.1 for ChatGPT and other MCP clients) ───
+
+enum OAuthTokenKind {
+  ACCESS
+  REFRESH
+}
+
+/// An AI app that registered itself (dynamic client registration). Public client: no secret, PKCE required.
+model OAuthClient {
+  id           String    @id @default(cuid())
+  clientId     String    @unique
+  clientName   String
+  redirectUris String[]
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+
+  authorizationCodes OAuthAuthorizationCode[]
+  grants             OAuthGrant[]
+
+  @@map("oauth_clients")
+}
+
+/// Short-lived, single-use code handed to the AI app after a person approves access.
+model OAuthAuthorizationCode {
+  id            String    @id @default(cuid())
+  codeHash      String    @unique
+  clientId      String
+  userId        String
+  redirectUri   String
+  codeChallenge String
+  scope         String
+  resource      String
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  client OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  user   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("oauth_authorization_codes")
+}
+
+/// One connection between a person and an AI app. Revoking it signs the app out.
+model OAuthGrant {
+  id         String    @id @default(cuid())
+  userId     String
+  clientId   String
+  scope      String
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client OAuthClient  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  tokens OAuthToken[]
+
+  @@index([userId])
+  @@index([clientId])
+  @@map("oauth_grants")
+}
+
+/// Access and refresh tokens. Only a SHA-256 hash is stored, never the token itself.
+model OAuthToken {
+  id        String         @id @default(cuid())
+  tokenHash String         @unique
+  kind      OAuthTokenKind
+  grantId   String
+  resource  String
+  scope     String
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime       @default(now())
+
+  grant OAuthGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([grantId])
+  @@map("oauth_tokens")
 }

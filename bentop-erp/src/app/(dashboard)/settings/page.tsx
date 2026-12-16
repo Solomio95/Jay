@@ -28,6 +28,12 @@ const settingsSections = [
     comingSoon: false,
   },
   {
+    title: "AI Access",
+    description: "Choose who may connect AI apps such as ChatGPT, and disconnect apps. Admin only.",
+    href: "/settings/ai-access",
+    comingSoon: false,
+  },
+  {
     title: "Audit Log",
     description: "Full history of all create, update, and delete actions across the system. Admin only.",
     href: "/settings/audit-log",

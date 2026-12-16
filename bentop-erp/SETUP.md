@@ -334,3 +334,30 @@ node --env-file=.env scripts/reconcile-reserved-stock.mjs           # report
 scripts/backup-db.sh && \
 node --env-file=.env scripts/reconcile-reserved-stock.mjs --apply   # back up, then fix
 ```
+
+## 13. AI App Access (ChatGPT sign-in)
+
+People can connect ChatGPT to the ERP with their own ERP login. It is **off for everyone** until an admin switches it on per person in **Settings → AI Access**. Connected apps are **read only** (scope `erp.read`).
+
+**Before deploying this change**
+1. Back up the database (section 11), then run `npx prisma db push`. It only adds a `users.aiAccess` column (default off) and four new `oauth_*` tables.
+2. Check `.env`: `AUTH_URL` must be the public address, `https://erp.bentoperp.com`.
+3. Optional: `OAUTH_ALLOWED_REDIRECT_HOSTS="chatgpt.com"` (that is the default). Only apps that return to these hosts can register.
+
+**What's served**
+| Path | Purpose |
+|------|---------|
+| `/.well-known/oauth-protected-resource` | Tells ChatGPT where to sign in |
+| `/.well-known/oauth-authorization-server` | OAuth endpoints (PKCE S256 only) |
+| `/api/oauth/register` | ChatGPT registers itself (redirect host allowlist) |
+| `/oauth/authorize` | The person signs in and presses Allow |
+| `/api/oauth/token` | Codes → tokens; 1-hour access tokens, 30-day refresh tokens with rotation |
+| `/api/oauth/revoke` | App signs itself out |
+| `/api/oauth/userinfo` | Test that a token works |
+
+**Safety rules built in**
+- Only hashes of tokens are stored. A reused refresh token signs the whole connection out.
+- Every request re-checks that the person is active and still has AI access, so switching access off or pressing Disconnect takes effect immediately.
+- Connecting, disconnecting and switching access on or off are written to the audit log (`AI_APP_CONNECTED`, `AI_APP_DISCONNECTED`, `AI_ACCESS_ENABLED`, `AI_ACCESS_DISABLED`).
+
+The ERP tools ChatGPT can call (`/api/mcp`) come in the next stage; until then a connection can sign in but has nothing to read.

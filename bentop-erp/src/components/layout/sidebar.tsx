@@ -99,6 +99,7 @@ const navItems: NavItem[] = [
       { title: "Users & Roles", href: "/settings/users" },
       { title: "Sales Channels", href: "/settings/channels" },
       { title: "Currency", href: "/settings/currency" },
+      { title: "AI Access", href: "/settings/ai-access" },
       { title: "Audit Log", href: "/settings/audit-log" },
     ],
   },
