@@ -321,22 +321,18 @@ async function main() {
   console.log(`Supervisor seeded: ${supervisor.email}`);
 
   const billionPartner = await prisma.$transaction(async (tx) => {
-    const partner = await tx.consignmentPartner.upsert({
-      where: { locationId: consignmentLoc.id },
-      update: {
-        name: "Billion Group",
-        contactPerson: "Billion Consignment Team",
-        paymentTermsDays: 30,
-        isActive: true,
-      },
-      create: {
-        locationId: consignmentLoc.id,
-        name: "Billion Group",
-        contactPerson: "Billion Consignment Team",
-        paymentTermsDays: 30,
-        isActive: true,
-      },
-    });
+    const details = {
+      name: "Billion Group",
+      contactPerson: "Billion Consignment Team",
+      paymentTermsDays: 30,
+      isActive: true,
+    };
+    const existingPartner = await tx.consignmentPartner.findFirst({ where: { name: "Billion Group" } });
+    const partner = existingPartner
+      ? await tx.consignmentPartner.update({ where: { id: existingPartner.id }, data: details })
+      : await tx.consignmentPartner.create({ data: details });
+    // The partner's counter (a partner can have many).
+    await tx.location.update({ where: { id: consignmentLoc.id }, data: { consignmentPartnerId: partner.id } });
 
     await tx.consignmentCommissionTier.deleteMany({
       where: { partnerId: partner.id },

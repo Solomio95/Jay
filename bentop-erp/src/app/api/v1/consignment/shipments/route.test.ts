@@ -63,6 +63,7 @@ describe("consignment shipment route helpers", () => {
           where: { isActive: true },
           orderBy: { sortOrder: "asc" },
         },
+        locations: { select: { id: true } },
       },
     });
   });
@@ -77,7 +78,7 @@ describe("consignment shipment route helpers", () => {
         {
           id: "partner-1",
           name: "KLCC Pop-up",
-          locationId: "consignee-1",
+          locations: [{ id: "consignee-1" }],
         },
       ),
       {
@@ -87,26 +88,32 @@ describe("consignment shipment route helpers", () => {
     );
   });
 
-  it("rejects a selected partner tied to a different consignee location", () => {
+  it("rejects a counter that isn't one of the partner's counters", () => {
     assert.deepEqual(
       getPartnerLocationValidationError("consignee-2", {
         id: "partner-1",
         name: "KLCC Pop-up",
-        locationId: "consignee-1",
+        locations: [{ id: "consignee-1" }],
       }),
       {
         code: "VALIDATION_ERROR",
-        message: "Selected partner must match the consignee location",
+        message: "This counter isn't one of KLCC Pop-up's counters",
       },
     );
   });
 
-  it("allows selected partners without a configured location", () => {
+  it("allows any of a chain partner's counters", () => {
+    const chain = { id: "partner-1", name: "Billion", locations: [{ id: "consignee-1" }, { id: "consignee-2" }] };
+    assert.equal(getPartnerLocationValidationError("consignee-1", chain), null);
+    assert.equal(getPartnerLocationValidationError("consignee-2", chain), null);
+  });
+
+  it("allows selected partners without any counters", () => {
     assert.equal(
       getPartnerLocationValidationError("consignee-2", {
         id: "partner-1",
         name: "KLCC Pop-up",
-        locationId: null,
+        locations: [],
       }),
       null,
     );

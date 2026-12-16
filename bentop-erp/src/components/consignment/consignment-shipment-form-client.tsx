@@ -40,7 +40,8 @@ type Partner = {
   contactPerson: string | null;
   contactPhone: string | null;
   contactEmail: string | null;
-  locationId: string | null;
+  /** The partner's counters; empty means it may ship to any counter. */
+  locationIds: string[];
   commissionTiers: PartnerTier[];
 };
 
@@ -78,15 +79,20 @@ export function buildProductShipmentSummary(lines: ProductSummaryLine[]) {
   return Array.from(summary.values());
 }
 
+/**
+ * Choosing a partner keeps the consignee if it is one of the partner's counters, otherwise
+ * picks the partner's first counter. A partner with a single counter locks the consignee.
+ */
 export function buildPartnerSelectionState(
-  partner: Pick<Partner, "id" | "name" | "locationId">,
+  partner: Pick<Partner, "id" | "name" | "locationIds">,
   currentToLocationId: string,
 ) {
+  const keep = partner.locationIds.length === 0 || partner.locationIds.includes(currentToLocationId);
   return {
     partnerId: partner.id,
     partnerName: partner.name,
-    toLocationId: partner.locationId ?? currentToLocationId,
-    isConsigneeLocked: partner.locationId !== null,
+    toLocationId: keep ? currentToLocationId : partner.locationIds[0],
+    isConsigneeLocked: partner.locationIds.length === 1,
   };
 }
 
@@ -113,7 +119,11 @@ export function ConsignmentShipmentFormClient({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const selectedPartner = partners.find((p) => p.id === partnerId) ?? null;
-  const isConsigneeLocked = selectedPartner?.locationId != null;
+  const isConsigneeLocked = selectedPartner?.locationIds.length === 1;
+  const consigneeChoices =
+    selectedPartner && selectedPartner.locationIds.length > 0
+      ? consigneeLocations.filter((l) => selectedPartner.locationIds.includes(l.id))
+      : consigneeLocations;
 
   const addLine = async (v: VariantOption) => {
     if (!fromLocationId) return;
@@ -238,12 +248,12 @@ export function ConsignmentShipmentFormClient({
           >
             <SelectTrigger><SelectValue placeholder="Consignee location" /></SelectTrigger>
             <SelectContent>
-              {consigneeLocations.length === 0 ? (
+              {consigneeChoices.length === 0 ? (
                 <SelectItem value="_none" disabled>
                   No CONSIGNMENT locations defined
                 </SelectItem>
               ) : (
-                consigneeLocations.map((l) => (
+                consigneeChoices.map((l) => (
                   <SelectItem key={l.id} value={l.id}>
                     {l.name}
                   </SelectItem>

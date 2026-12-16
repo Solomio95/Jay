@@ -21,7 +21,7 @@ export default async function NewConsignmentShipmentPage() {
         contactPerson: true,
         contactPhone: true,
         contactEmail: true,
-        locationId: true,
+        locations: { where: { isActive: true }, select: { id: true } },
         commissionTiers: {
           where: { isActive: true },
           orderBy: { sortOrder: "asc" },
@@ -38,8 +38,9 @@ export default async function NewConsignmentShipmentPage() {
     }),
   ]);
 
-  const partnerOptions = partners.map((partner) => ({
+  const partnerOptions = partners.map(({ locations: counters, ...partner }) => ({
     ...partner,
+    locationIds: counters.map((c) => c.id),
     commissionTiers: partner.commissionTiers.map((tier) => ({
       ...tier,
       minPrice: Number(tier.minPrice),

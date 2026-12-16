@@ -12,7 +12,9 @@ import {
   toImportInteger,
   toImportNumber,
 } from "@/lib/imports/apply";
-import { validateImportRows, type ImportType } from "@/lib/imports/validation";
+import { mergeImportErrors, validateImportRows, type ImportType } from "@/lib/imports/validation";
+import { checkLocationImportReferences, importLocations } from "@/lib/imports/locations";
+import { PartnerCounterError } from "@/lib/consignment/partner-counters";
 import { canManageImports, forbiddenResponse } from "@/lib/permissions";
 
 const allowedTypes = ["product-variants", "locations", "consignment-partners", "opening-stock"] as const;
@@ -38,12 +40,22 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: { code: "VALIDATION_ERROR", message: "Unknown import type" } }, { status: 400 });
     }
 
+    if (!dryRun && body.confirm !== "IMPORT") {
+      return Response.json({ error: { code: "CONFIRMATION_REQUIRED", message: 'Real imports require confirm: "IMPORT"' } }, { status: 400 });
+    }
     requireImportConfirmation(dryRun, body.confirm);
 
     const rows = parseCsv(csv);
-    const validation = validateImportRows(type as ImportType, rows);
+    let validation = validateImportRows(type as ImportType, rows);
+    let preview: { toCreate: number; toUpdate: number } | undefined;
+    if (type === "locations") {
+      // Partners and supervisors named in the file must already exist.
+      const refs = await checkLocationImportReferences(prisma, rows);
+      validation = mergeImportErrors(validation, refs.errors);
+      preview = refs.preview;
+    }
     if (dryRun || validation.invalidRows > 0) {
-      return Response.json({ data: { dryRun: true, validation } });
+      return Response.json({ data: { dryRun: true, validation, preview } });
     }
 
     const summary = await prisma.$transaction(async (tx) => {
@@ -55,47 +67,11 @@ export async function POST(request: NextRequest) {
 
     return Response.json({ data: { dryRun: false, validation, summary } });
   } catch (error) {
+    if (error instanceof PartnerCounterError) {
+      return Response.json({ error: { code: error.code, message: error.message } }, { status: error.status });
+    }
     return handleApiError(error);
   }
-}
-
-async function importLocations(
-  tx: Prisma.TransactionClient,
-  rows: Record<string, string>[],
-  userId: string,
-) {
-  const summary = emptyImportApplySummary();
-  for (const row of rows) {
-    const existing = await tx.location.findFirst({ where: { name: row.name } });
-    const data = {
-      name: row.name,
-      type: row.type as "WAREHOUSE" | "RETAIL_STORE" | "CONSIGNMENT",
-      address: row.address || null,
-      contactPerson: row.contactPerson || null,
-      contactPhone: row.contactPhone || null,
-      isActive: true,
-    };
-
-    const location = existing
-      ? await tx.location.update({ where: { id: existing.id }, data })
-      : await tx.location.create({ data });
-    if (existing) {
-      summary.updated += 1;
-    } else {
-      summary.created += 1;
-    }
-
-    await tx.auditLog.create({
-      data: {
-        userId,
-        action: existing ? "IMPORT_UPDATE" : "IMPORT_CREATE",
-        entityType: "Location",
-        entityId: location.id,
-        newValue: { name: location.name, type: location.type },
-      },
-    });
-  }
-  return summary;
 }
 
 async function importConsignmentPartners(
@@ -111,7 +87,6 @@ async function importConsignmentPartners(
     const existing = await tx.consignmentPartner.findFirst({ where: { name: row.name } });
     const data = {
       name: row.name,
-      locationId: location?.id ?? null,
       contactPerson: row.contactPerson || null,
       contactPhone: row.contactPhone || null,
       contactEmail: row.contactEmail || null,
@@ -123,6 +98,13 @@ async function importConsignmentPartners(
     const partner = existing
       ? await tx.consignmentPartner.update({ where: { id: existing.id }, data })
       : await tx.consignmentPartner.create({ data });
+    // locationName adds that counter to the partner; a partner (chain) can have many.
+    if (location) {
+      if (location.consignmentPartnerId && location.consignmentPartnerId !== partner.id) {
+        throw new PartnerCounterError("COUNTER_TAKEN", `${location.name} is already linked to another partner.`);
+      }
+      await tx.location.update({ where: { id: location.id }, data: { consignmentPartnerId: partner.id } });
+    }
     if (existing) {
       summary.updated += 1;
     } else {
@@ -135,7 +117,7 @@ async function importConsignmentPartners(
         action: existing ? "IMPORT_UPDATE" : "IMPORT_CREATE",
         entityType: "ConsignmentPartner",
         entityId: partner.id,
-        newValue: { name: partner.name, locationId: partner.locationId },
+        newValue: { name: partner.name, counter: location?.name ?? null },
       },
     });
   }

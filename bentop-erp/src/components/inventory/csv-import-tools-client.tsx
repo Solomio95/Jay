@@ -26,6 +26,8 @@ type ValidationResult = {
   validRows: number;
   invalidRows: number;
   errors: ValidationError[];
+  /** Locations only: how many rows add a new location and how many update one by name. */
+  preview?: { toCreate: number; toUpdate: number };
 };
 
 type ApplySummary = {
@@ -167,10 +169,15 @@ export function CsvImportToolsClient() {
               <span className="text-muted-foreground">
                 {validation.invalidRows} row error{validation.invalidRows === 1 ? "" : "s"}
               </span>
+              {validation.preview && (
+                <span className="text-muted-foreground">
+                  · would create {validation.preview.toCreate}, update {validation.preview.toUpdate} (matched by name)
+                </span>
+              )}
             </div>
             {validation.errors.length > 0 && (
               <div className="mt-3 space-y-2">
-                {validation.errors.slice(0, 8).map((error) => (
+                {validation.errors.slice(0, 20).map((error) => (
                   <div key={error.rowNumber} className="rounded-md bg-muted/60 p-2">
                     <div className="font-medium">Row {error.rowNumber}</div>
                     <div className="text-muted-foreground">{error.messages.join("; ")}</div>

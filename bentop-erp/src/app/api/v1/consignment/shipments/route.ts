@@ -6,6 +6,7 @@ import { consignmentShipmentCreateSchema } from "@/lib/validators/consignment";
 import { generateConsignmentNumber } from "@/lib/utils";
 import { handleApiError } from "@/lib/api-error";
 import { canManageConsignment, canViewReports, forbiddenResponse } from "@/lib/permissions";
+import { partnerAcceptsCounter } from "@/lib/consignment/partner-counters";
 
 type ShipmentPartnerFieldsInput = {
   partnerId?: string | null;
@@ -15,7 +16,8 @@ type ShipmentPartnerFieldsInput = {
 type ShipmentPartnerIdentity = {
   id: string;
   name: string;
-  locationId?: string | null;
+  /** The partner's counters; empty means it may ship to any counter. */
+  locations?: { id: string }[];
 };
 
 export function buildActiveShipmentPartnerArgs(partnerId: string) {
@@ -26,6 +28,7 @@ export function buildActiveShipmentPartnerArgs(partnerId: string) {
         where: { isActive: true },
         orderBy: { sortOrder: "asc" },
       },
+      locations: { select: { id: true } },
     },
   } satisfies Prisma.ConsignmentPartnerFindFirstArgs;
 }
@@ -51,13 +54,13 @@ export function getPartnerLocationValidationError(
   toLocationId: string,
   partner?: ShipmentPartnerIdentity | null,
 ) {
-  if (!partner?.locationId || partner.locationId === toLocationId) {
+  if (!partner || partnerAcceptsCounter({ locationIds: (partner.locations ?? []).map((l) => l.id) }, toLocationId)) {
     return null;
   }
 
   return {
     code: "VALIDATION_ERROR",
-    message: "Selected partner must match the consignee location",
+    message: `This counter isn't one of ${partner.name}'s counters`,
   };
 }
 

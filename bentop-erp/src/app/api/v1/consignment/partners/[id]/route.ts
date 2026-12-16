@@ -12,6 +12,12 @@ import {
   buildPartnerWriteData,
   canMutateConsignmentPartners,
 } from "../route";
+import {
+  partnerCounterErrorResponse,
+  partnerCountersSelect,
+  requestedCounterIds,
+  setPartnerCounters,
+} from "@/lib/consignment/partner-counters";
 
 export function buildPartnerDetailArgs(id: string) {
   return {
@@ -22,7 +28,7 @@ export function buildPartnerDetailArgs(id: string) {
 
 export function buildPartnerDetailInclude() {
   return {
-    location: true,
+    ...partnerCountersSelect,
     commissionTiers: {
       where: { isActive: true },
       orderBy: { sortOrder: "asc" },
@@ -73,9 +79,11 @@ export async function updatePartnerWithAudit(
   await tx.consignmentCommissionTier.updateMany(inactivation.tiers);
   await tx.consignmentCommissionOverride.updateMany(inactivation.overrides);
 
-  const partner = await tx.consignmentPartner.update({
+  await tx.consignmentPartner.update({ where: { id }, data: buildPartnerUpdateData(data) });
+  const counterIds = requestedCounterIds(data);
+  if (counterIds) await setPartnerCounters(tx, id, counterIds);
+  const partner = await tx.consignmentPartner.findUniqueOrThrow({
     where: { id },
-    data: buildPartnerUpdateData(data),
     include: buildPartnerDetailInclude(),
   });
 
@@ -112,7 +120,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 
     return Response.json({ data: partner });
   } catch (error) {
-    return handleApiError(error);
+    return partnerCounterErrorResponse(error) ?? handleApiError(error);
   }
 }
 
@@ -167,6 +175,6 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
     return Response.json({ data: partner });
   } catch (error) {
-    return handleApiError(error);
+    return partnerCounterErrorResponse(error) ?? handleApiError(error);
   }
 }

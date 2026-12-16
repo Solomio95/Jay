@@ -50,22 +50,20 @@ export default async function ConsignmentStockPage({
     prisma.consignmentPartner.findMany({
       where: { isActive: true },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, locationId: true },
+      select: { id: true, name: true, locations: { select: { id: true } } },
     }),
   ]);
 
   const selectedPartner = partnerId
     ? partners.find((partner) => partner.id === partnerId)
     : null;
-  const effectiveLocationId = selectedPartner?.locationId ?? locationId;
+  // A partner (chain) can have many counters: filter to all of them.
+  const partnerLocationIds = selectedPartner ? selectedPartner.locations.map((l) => l.id) : null;
   const searchLower = search.toLowerCase();
   const partnerLocationSearchIds = search
     ? partners
-        .filter(
-          (partner) =>
-            partner.locationId && partner.name.toLowerCase().includes(searchLower),
-        )
-        .map((partner) => partner.locationId as string)
+        .filter((partner) => partner.name.toLowerCase().includes(searchLower))
+        .flatMap((partner) => partner.locations.map((l) => l.id))
     : [];
 
   const searchConditions: Prisma.StockLevelWhereInput[] = search
@@ -103,7 +101,11 @@ export default async function ConsignmentStockPage({
   const where: Prisma.StockLevelWhereInput = {
     batchId: null,
     location: { is: consignmentLocationWhere },
-    ...(effectiveLocationId ? { locationId: effectiveLocationId } : {}),
+    ...(partnerLocationIds
+      ? { locationId: { in: partnerLocationIds } }
+      : locationId
+        ? { locationId }
+        : {}),
     ...(search ? { OR: searchConditions } : {}),
   };
 
@@ -125,9 +127,7 @@ export default async function ConsignmentStockPage({
   });
 
   const partnerByLocationId = new Map(
-    partners
-      .filter((partner) => partner.locationId)
-      .map((partner) => [partner.locationId as string, partner]),
+    partners.flatMap((partner) => partner.locations.map((l) => [l.id, partner] as const)),
   );
   const totalUnits = allMatching.reduce((sum, row) => sum + row.quantityOnHand, 0);
   const totalReserved = allMatching.reduce((sum, row) => sum + row.quantityReserved, 0);

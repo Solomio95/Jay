@@ -41,6 +41,7 @@ const pathLabels: Record<string, string> = {
   "/inventory/transfers/new": "New Transfer",
   "/inventory/adjustments": "Adjustments",
   "/inventory/stock-counts": "Stock Counts",
+  "/inventory/count": "Count Stock",
   "/inventory/reports": "Reports",
   "/sales": "Sales Overview",
   "/sales/orders": "Orders",

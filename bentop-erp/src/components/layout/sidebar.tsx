@@ -49,6 +49,7 @@ const navItems: NavItem[] = [
       { title: "Transfers", href: "/inventory/transfers" },
       { title: "Adjustments", href: "/inventory/adjustments" },
       { title: "Stock Counts", href: "/inventory/stock-counts" },
+      { title: "Count Stock", href: "/inventory/count" },
       { title: "Batches", href: "/inventory/batches" },
       { title: "Alerts", href: "/inventory/alerts" },
       { title: "Reports", href: "/inventory/reports" },

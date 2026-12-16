@@ -8,6 +8,12 @@ import {
   type ConsignmentPartnerUpsertInput,
 } from "@/lib/validators/consignment";
 import { canManageConsignment, forbiddenResponse } from "@/lib/permissions";
+import {
+  partnerCounterErrorResponse,
+  partnerCountersSelect,
+  requestedCounterIds,
+  setPartnerCounters,
+} from "@/lib/consignment/partner-counters";
 
 export function canMutateConsignmentPartners(role: string | undefined) {
   return canManageConsignment(role);
@@ -17,7 +23,7 @@ export function buildPartnerListArgs() {
   return {
     where: { isActive: true },
     include: {
-      location: true,
+      ...partnerCountersSelect,
       commissionTiers: {
         where: { isActive: true },
         orderBy: { sortOrder: "asc" },
@@ -36,7 +42,6 @@ export function buildPartnerWriteData(data: ConsignmentPartnerUpsertInput) {
     contactPerson: data.contactPerson ?? null,
     contactPhone: data.contactPhone ?? null,
     contactEmail: data.contactEmail ?? null,
-    locationId: data.locationId ?? null,
     paymentTermsDays: data.paymentTermsDays ?? null,
     commissionTiers: {
       create: data.tiers.map((tier) => ({
@@ -63,7 +68,7 @@ export function buildPartnerWriteData(data: ConsignmentPartnerUpsertInput) {
 
 export function buildPartnerMutationInclude() {
   return {
-    location: true,
+    ...partnerCountersSelect,
     commissionTiers: {
       where: { isActive: true },
       orderBy: { sortOrder: "asc" },
@@ -92,6 +97,7 @@ export function buildPartnerAuditLogData({
     entityId,
     newValue: {
       name: data.name,
+      counterIds: requestedCounterIds(data) ?? null,
       tierCount: data.tiers.length,
       overrideCount: data.overrides.length,
     },
@@ -103,8 +109,11 @@ export async function createPartnerWithAudit(
   data: ConsignmentPartnerUpsertInput,
   userId: string,
 ) {
-  const partner = await tx.consignmentPartner.create({
-    data: buildPartnerWriteData(data),
+  const created = await tx.consignmentPartner.create({ data: buildPartnerWriteData(data) });
+  const counterIds = requestedCounterIds(data);
+  if (counterIds) await setPartnerCounters(tx, created.id, counterIds);
+  const partner = await tx.consignmentPartner.findUniqueOrThrow({
+    where: { id: created.id },
     include: buildPartnerMutationInclude(),
   });
 
@@ -174,6 +183,6 @@ export async function POST(request: NextRequest) {
 
     return Response.json({ data: partner }, { status: 201 });
   } catch (error) {
-    return handleApiError(error);
+    return partnerCounterErrorResponse(error) ?? handleApiError(error);
   }
 }
