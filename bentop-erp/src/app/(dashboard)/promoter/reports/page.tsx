@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 import { Download, Trophy, TrendingDown, TrendingUp, Users } from "lucide-react";
+import { redirect } from "next/navigation";
+import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { canViewReports } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -21,6 +24,9 @@ type PageProps = {
 };
 
 export default async function PromoterReportsPage({ searchParams }: PageProps) {
+  // Office report on every promoter's sales: promoters themselves must not see it.
+  const session = await auth();
+  if (!canViewReports(session?.user.role)) redirect("/");
   const params = await searchParams;
   const filters = {
     month: getParam(params, "month") ?? new Date().toISOString().slice(0, 7),

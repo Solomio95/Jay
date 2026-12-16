@@ -59,6 +59,9 @@ model User {
   consignmentCollectionFollowUpsCreated ConsignmentCollectionFollowUp[] @relation("ConsignmentCollectionFollowUpCreatedBy")
   oauthAuthorizationCodes               OAuthAuthorizationCode[]
   oauthGrants                           OAuthGrant[]
+  stockCountsRequested                  StockCount[]                    @relation("StockCountRequestedBy")
+  stockCountsSubmitted                  StockCount[]                    @relation("StockCountSubmittedBy")
+  stockCountsReviewed                   StockCount[]                    @relation("StockCountReviewedBy")
 
   @@map("users")
 }
@@ -158,6 +161,7 @@ model ProductVariant {
   consignmentOverrides ConsignmentCommissionOverride[]
   promotions           PromotionVariant[]
   promoterReturns      PromoterReturn[]
+  stockCountLines      StockCountLine[]
 
   @@index([productId])
   @@map("product_variants")
@@ -224,6 +228,7 @@ model Location {
   promotions               PromotionLocation[]
   promoterReturns          PromoterReturn[]
   leaderboardLocations     LeaderboardGroupLocation[]
+  stockCounts              StockCount[]
 
   @@map("locations")
 }
@@ -1246,4 +1251,58 @@ model OAuthToken {
 
   @@index([grantId])
   @@map("oauth_tokens")
+}
+
+// ─── Counter stock counts (promoters count, admins approve) ─────
+
+enum StockCountStatus {
+  REQUESTED // an admin asked for a count; the counter's promoters can enter it
+  SUBMITTED // a promoter sent the count; stock is not changed yet
+  APPROVED  // an admin approved; stock was corrected by the differences
+  CANCELLED // an admin withdrew the request
+}
+
+model StockCount {
+  id            String           @id @default(cuid())
+  countNumber   String           @unique
+  locationId    String
+  status        StockCountStatus @default(REQUESTED)
+  note          String?
+  dueDate       DateTime?
+  requestedById String
+  requestedAt   DateTime         @default(now())
+  submittedById String?
+  submittedAt   DateTime?
+  reviewedById  String?
+  reviewedAt    DateTime?
+  reviewNote    String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  location    Location         @relation(fields: [locationId], references: [id])
+  requestedBy User             @relation("StockCountRequestedBy", fields: [requestedById], references: [id])
+  submittedBy User?            @relation("StockCountSubmittedBy", fields: [submittedById], references: [id])
+  reviewedBy  User?            @relation("StockCountReviewedBy", fields: [reviewedById], references: [id])
+  lines       StockCountLine[]
+
+  @@index([locationId, status])
+  @@index([status])
+  @@map("stock_counts")
+}
+
+/// One SKU in a count. systemQuantity is what the ERP showed when the count was submitted
+/// (never shown to the promoter); approving applies countedQuantity - systemQuantity.
+model StockCountLine {
+  id               String  @id @default(cuid())
+  stockCountId     String
+  productVariantId String
+  countedQuantity  Int
+  systemQuantity   Int
+  appliedDelta     Int?
+
+  stockCount     StockCount     @relation(fields: [stockCountId], references: [id], onDelete: Cascade)
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id])
+
+  @@unique([stockCountId, productVariantId])
+  @@map("stock_count_lines")
 }

@@ -449,3 +449,30 @@ launchctl kickstart -k gui/501/ai.oyenai.bentop-erp
 - To try ChatGPT: follow "Connecting ChatGPT" in section 13.
 
 **Rollback:** `git checkout <previous commit> && npm run build && launchctl kickstart -k gui/501/ai.oyenai.bentop-erp`. The new tables and column are unused by older code, so they can stay. Only restore the backup if data itself went wrong: `pg_restore --clean` (section 11).
+
+## 15. Promoter stock counts
+
+Promoters count the stock at their own counter on their phone. Only admins request counts and approve them.
+
+**How it works**
+1. **Request.** An admin goes to Inventory → Stock Counts, ticks the counters (those with promoters are pre-ticked), optionally sets a "send by" date and a note, and presses **Request count**. Each counter gets one count of every active SKU the ERP holds a stock record for there. A counter can only have one open count at a time.
+2. **Count.** The promoter sees a yellow "Stock count needed" banner and a **Count** tab. They type each number, or scan each piece to add 1. Unlisted items they find can be added by scanning or searching. The count is *blind*: the phone never shows the ERP's figure. Numbers are saved on the phone as they go, so a dropped signal or a closed tab loses nothing. Every listed item needs a number (0 if none) before it can be sent.
+3. **Review.** The admin opens the count: ERP stock at the moment it was sent, the counted figure, the difference and its value at selling price. It shows only the differences, with "Show all items" for the rest. For consignment counters there is an extra **Consignment records** column (shipped − sold − returned on open shipments). It is for comparison only; consignment shipments are never changed by a count.
+4. **Decide.**
+   - **Approve and correct stock** adds each difference to today's stock. Sales made after the count was sent are kept, because the correction is the difference, not an overwrite. Stock never goes below 0. Each change is an `ADJUSTMENT` stock movement with the count number as its reference, and the count is written to the audit log.
+   - **Ask to recount** clears the promoter's numbers and sends it back to them.
+   - **Cancel** closes it with no stock change.
+
+**Promoters only see their own pages.** A promoter who opens the home dashboard or any office page (inventory, sales, consignment, settings, promoter reports) is sent to New Sale.
+
+**Home-screen icon.** On an iPhone: open the ERP in Safari → Share → *Add to Home Screen*. On Android: Chrome menu → *Add to Home screen* / *Install app*.
+
+**Deploying this update.** Back up first (section 11). Then:
+```bash
+npx prisma generate && npx prisma db push   # adds the stock_counts and stock_count_lines tables only
+npm run build
+launchctl kickstart -k gui/501/ai.oyenai.bentop-erp
+```
+Rollback is the same as section 14. The two new tables are unused by older code.
+
+**First count tip.** Each promoter needs their own login with their counter set as home location (Settings → Users). A shared promoter login works, but the count then can't say who counted.
