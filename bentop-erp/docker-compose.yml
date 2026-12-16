@@ -1,13 +1,17 @@
+# Secrets come from .env (never commit it). Required there:
+#   POSTGRES_PASSWORD  - database password (also used inside DATABASE_URL)
+#   AUTH_SECRET        - session signing secret: openssl rand -base64 32
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: bentop
-      POSTGRES_PASSWORD: bentop_secret
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: bentop_erp
     ports:
-      - "5434:5432"
+      # Only this machine can reach the database, not the rest of the network.
+      - "127.0.0.1:5434:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -22,12 +26,12 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgresql://bentop:bentop_secret@db:5432/bentop_erp?schema=public
-      AUTH_SECRET: bentop-erp-production-secret-change-me
+      DATABASE_URL: postgresql://bentop:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/bentop_erp?schema=public
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
       AUTH_URL: https://erp.bentoperp.com
       NEXTAUTH_URL: https://erp.bentoperp.com
       NEXT_PUBLIC_AUTH_URL: https://erp.bentoperp.com

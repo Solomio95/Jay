@@ -43,16 +43,14 @@ git pull origin main # current: 359a718 "Add bulk SKU selection for stock operat
 ## 2. Database (PostgreSQL — Docker)
 
 ```bash
-# DB runs in Docker, local only (no port exposure beyond localhost)
 docker ps | grep bentop-erp-db
-# → bentop-erp-db-1  postgres:16-alpine  0.0.0.0:5434→5432
+# Must show 127.0.0.1:5434->5432 (this machine only).
+# If it shows 0.0.0.0:5434 the database is reachable from other machines on the network:
+# recreate it with the current docker-compose.yml (see section 14, step 3).
 
-# Connection string (in .env):
-# DATABASE_URL="postgresql://bentop:bentop_secret@localhost:5434/bentop_erp?schema=public"
-
-# Verify local-only binding (no 0.0.0.0):
-lsof -i -P | grep 5434
-# → all connections are localhost:5434 → localhost:*
+# Connection string (in .env; never commit it):
+# POSTGRES_PASSWORD="<long random password>"
+# DATABASE_URL="postgresql://bentop:<same password>@localhost:5434/bentop_erp?schema=public"
 ```
 
 ## 3. Prisma Schema Sync
@@ -221,16 +219,14 @@ curl -s -b /tmp/cookies.txt https://erp.bentoperp.com/api/auth/session
 | `/promoter/sales` | 200 |
 | `/settings/users` | 200 |
 
-## 9. Login Credentials (Demo)
+## 9. Login Accounts
 
-| Role | Email | Password |
-|---|---|---|
-| Admin | `admin@bentop.com` | `admin123` |
-| Manager | `siti@bentop.com` | (same hash) `admin123` |
-| Manager | `james@bentop.com` | `admin123` |
-| Promoter | `promoter@bentop.com` | `promoter123` |
+The demo seed (`prisma/seed.ts`) creates accounts with **publicly known passwords**. It is for local development only, and it refuses to run against the live system.
 
-> **Note:** The seeded users (`siti`, `james`, `mei`, `viewer`) all share the same password hash as `admin@bentop.com` except `promoter` and `supervisor` who have unique hashes.
+On the live ERP:
+- Every account must have its own strong password. Change them in **Profile**, or have an admin reset them in **Settings → Users**.
+- Demo accounts (`admin@`, `siti@`, `james@`, `mei@`, `viewer@`, `promoter@`, `supervisor@bentop.com`) should be renamed to real people or deactivated.
+- `node --env-file=.env scripts/check-production.mjs` lists any active account that still uses a demo password.
 
 ## 10. Architecture Summary
 
@@ -246,13 +242,14 @@ OpenClaw       18789  Gateway process   ✅ LaunchAgt  ❌ Localhost only
 ## Key Commands Cheatsheet
 
 ```bash
-# Deploy latest code
+# Deploy latest code: follow section 14 (backup + safety check first)
 cd /Users/oyenai/.openclaw/workspace/Jay/bentop-erp
-git stash
+bash scripts/backup-db.sh
+node --env-file=.env scripts/check-production.mjs
 git pull origin main
 npx prisma generate && npx prisma db push
 npm run build
-launchctl kickstart gui/501/ai.oyenai.bentop-erp
+launchctl kickstart -k gui/501/ai.oyenai.bentop-erp
 
 # View server logs
 tail -f /opt/homebrew/var/log/bentop-erp.log
@@ -403,3 +400,52 @@ A chat panel ("Ask AI" button, bottom right) answers questions using the **same 
 **What is sent to OpenAI:** the question, the conversation so far, and the results of the ERP lookups the assistant makes (product, stock, sales and order figures, customer names). Never passwords, customer phone numbers, emails or addresses.
 
 Every lookup is logged as `AI_TOOL_CALL` via "ERP assistant". If the AI service fails, people see a short "try again" message, and the error details go to the server log.
+
+## 14. Deploying the AI update (stages 1–4) — runbook
+
+Run on the Mac mini in `/Users/oyenai/.openclaw/workspace/Jay/bentop-erp`. Each step says how to check it worked. Stop at any failure.
+
+**0. Get the code.** Merge PR #2 into `main` on GitHub, then `git stash && git pull origin main`.
+
+**1. Back up the database** (section 11). Check: a new `.dump` file in `~/bentop-backups`, and the script printed "verified".
+
+**2. Run the safety check** (read-only):
+```bash
+node --env-file=.env scripts/check-production.mjs
+```
+Fix every `FAIL` using steps 3–5 below, then run it again until it reports `0 to fix`.
+
+**3. Close the database to the network and change its password.** Pick a new password without `@ : / ?` (they break the URL). For example: `openssl rand -hex 24`.
+```bash
+NEW_PW="<new password>"
+docker exec -it bentop-erp-db-1 psql -U bentop -d bentop_erp -c "ALTER USER bentop PASSWORD '$NEW_PW';"
+# Then in .env set:  POSTGRES_PASSWORD="$NEW_PW"  and put the same password inside DATABASE_URL.
+docker compose up -d db          # recreates the container on 127.0.0.1:5434; data stays in the volume
+docker ps | grep bentop-erp-db   # Check: 127.0.0.1:5434->5432
+```
+Changing `POSTGRES_PASSWORD` alone does **not** change an existing database's password. The `ALTER USER` step does that.
+
+**4. Replace the login secret.** In `.env` set `AUTH_SECRET="$(openssl rand -base64 32)"`. Everyone has to sign in again once, after the restart.
+
+**5. Change every demo password.** Do this in the ERP (Profile or Settings → Users) before, or right after, the restart. Deactivate or rename demo accounts. Optionally review the sample data with `node --env-file=.env scripts/cleanup-demo-data.mjs`. It only changes anything with `--apply`.
+
+**6. Update the database and build.**
+```bash
+npx prisma generate && npx prisma db push   # adds aiAccess + oauth_* tables only
+node --env-file=.env scripts/reconcile-reserved-stock.mjs   # report only; see section 12
+npm run build
+launchctl kickstart -k gui/501/ai.oyenai.bentop-erp
+```
+
+**7. Check it's live.**
+- https://erp.bentoperp.com/login loads, with no demo password shown.
+- https://erp.bentoperp.com/.well-known/oauth-authorization-server returns JSON with an `https://erp.bentoperp.com` issuer.
+- Sign in as an admin; Settings → AI Access lists everyone with AI access **Off**.
+- Run `check-production.mjs` again: `0 to fix`.
+
+**8. Turn on AI for one person first.**
+- Switch on your own AI access.
+- To try the Ask AI assistant: add `OPENAI_API_KEY` to `.env`, then restart (same `kickstart` command). Set a budget limit on platform.openai.com.
+- To try ChatGPT: follow "Connecting ChatGPT" in section 13.
+
+**Rollback:** `git checkout <previous commit> && npm run build && launchctl kickstart -k gui/501/ai.oyenai.bentop-erp`. The new tables and column are unused by older code, so they can stay. Only restore the backup if data itself went wrong: `pg_restore --clean` (section 11).

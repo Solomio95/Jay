@@ -55,7 +55,7 @@ function LoginForm() {
         <Input
           id="email"
           type="email"
-          placeholder="admin@bentop.com"
+          placeholder="you@company.com"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           required
@@ -77,10 +77,13 @@ function LoginForm() {
       <Button type="submit" className="w-full" disabled={loading}>
         {loading ? "Signing in..." : "Sign in"}
       </Button>
-      <div className="text-center text-xs text-muted-foreground mt-4">
-        <p>Demo credentials:</p>
-        <p className="font-mono">admin@bentop.com / admin123</p>
-      </div>
+      {/* Demo logins are for local development only; never shown on the live site. */}
+      {process.env.NODE_ENV !== "production" && (
+        <div className="text-center text-xs text-muted-foreground mt-4">
+          <p>Local demo login:</p>
+          <p className="font-mono">admin@bentop.com / admin123</p>
+        </div>
+      )}
     </form>
   );
 }

@@ -114,7 +114,25 @@ async function upsertSeedStockLevel(data: {
   });
 }
 
+/**
+ * The seed creates demo users with known passwords (admin123 ...) and fake products,
+ * customers and orders. It must never run against the live database.
+ */
+function refuseOnProduction() {
+  if (process.env.ALLOW_DEMO_SEED === "true") return;
+  const authUrl = process.env.AUTH_URL ?? process.env.NEXTAUTH_URL ?? "";
+  const looksLive = process.env.NODE_ENV === "production" || authUrl.startsWith("https://");
+  if (looksLive) {
+    console.error(
+      "Refusing to seed: this looks like the live system (NODE_ENV=production or an https AUTH_URL).\n" +
+        "The seed adds demo logins with known passwords and fake data. If you really mean it, set ALLOW_DEMO_SEED=true."
+    );
+    process.exit(1);
+  }
+}
+
 async function main() {
+  refuseOnProduction();
   console.log("Seeding database...");
 
   // ─── Users ────────────────────────────────────────────
