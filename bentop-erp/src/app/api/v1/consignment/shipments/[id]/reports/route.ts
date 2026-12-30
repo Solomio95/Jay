@@ -115,6 +115,30 @@ export function findApplicableOverride(
   };
 }
 
+/**
+ * Commission comes only from the partner's price tiers (or an item override). A line whose
+ * price no tier covers can't be worked out, so it's refused with a message that says how to fix it.
+ */
+export function getCommissionTierValidationError(
+  partnerName: string,
+  line: { actualUnitPrice: number },
+  tiers: CommissionTierSnapshot[],
+  hasOverride: boolean,
+) {
+  if (hasOverride) return null;
+  const price = Math.round((line.actualUnitPrice + Number.EPSILON) * 100) / 100;
+  const covered = tiers.some(
+    (tier) => price >= Number(tier.minPrice) && (tier.maxPrice === null || price <= Number(tier.maxPrice)),
+  );
+  if (covered) return null;
+  return {
+    code: "NO_COMMISSION_TIER",
+    message: tiers.length
+      ? `${partnerName} has no commission tier for a selling price of RM ${price.toFixed(2)}. Add or widen a tier on Consignment → Partners, then try again.`
+      : `${partnerName} has no commission tiers yet, so commission can't be worked out. Add a tier on Consignment → Partners, then try again.`,
+  };
+}
+
 export function getReportLineQuantityValidationError(
   item: ShipmentItemForReport,
   line: ReportLineInput,
@@ -353,6 +377,15 @@ export async function POST(
       );
       if (quantityError) {
         return Response.json({ error: quantityError }, { status: 409 });
+      }
+      const tierError = getCommissionTierValidationError(
+        partner.name,
+        line,
+        partner.commissionTiers,
+        Boolean(findApplicableOverride(item.productVariantId, item.productVariant.product.id, partner.overrides)),
+      );
+      if (tierError) {
+        return Response.json({ error: tierError }, { status: 409 });
       }
     }
 

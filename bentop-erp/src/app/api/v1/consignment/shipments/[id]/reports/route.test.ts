@@ -6,6 +6,7 @@ import {
   buildReportLineCreateData,
   canCreateConsignmentReport,
   findApplicableOverride,
+  getCommissionTierValidationError,
   getReportLineQuantityValidationError,
 } from "./route";
 import { consignmentReportCreateSchema } from "@/lib/validators/consignment";
@@ -134,5 +135,33 @@ describe("consignment shipment report route helpers", () => {
     assert.equal(line.netAmount.toString(), "112.5");
     assert.equal(line.commissionTierName, "Best Buy");
     assert.equal(line.commissionRate.toString(), "25");
+  });
+});
+
+describe("commission tier check before a sales report", () => {
+  const tiers = [
+    { name: "Low", minPrice: 0, maxPrice: 49.99, commissionRate: 20 },
+    { name: "High", minPrice: 60, maxPrice: null, commissionRate: 30 },
+  ];
+
+  it("passes a price a tier covers, at the edges too", () => {
+    for (const price of [0, 49.99, 60, 999]) {
+      assert.equal(getCommissionTierValidationError("Megah", { actualUnitPrice: price }, tiers, false), null, String(price));
+    }
+  });
+
+  it("refuses a partner with no tiers, saying how to fix it", () => {
+    const e = getCommissionTierValidationError("Megah", { actualUnitPrice: 60 }, [], false);
+    assert.equal(e?.code, "NO_COMMISSION_TIER");
+    assert.match(e?.message ?? "", /Megah has no commission tiers yet.*Consignment → Partners/);
+  });
+
+  it("refuses a price that falls between tiers", () => {
+    const e = getCommissionTierValidationError("Megah", { actualUnitPrice: 55 }, tiers, false);
+    assert.match(e?.message ?? "", /no commission tier for a selling price of RM 55\.00/);
+  });
+
+  it("an item override needs no tier", () => {
+    assert.equal(getCommissionTierValidationError("Megah", { actualUnitPrice: 55 }, [], true), null);
   });
 });

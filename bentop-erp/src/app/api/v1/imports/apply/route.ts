@@ -74,6 +74,29 @@ export async function POST(request: NextRequest) {
   }
 }
 
+const DEFAULT_IMPORT_TIER_NAME = "Standard";
+
+/** Adds one all-prices tier when the partner has no active tiers. Returns whether it added one. */
+export async function ensureDefaultCommissionTier(
+  tx: Pick<Prisma.TransactionClient, "consignmentCommissionTier">,
+  partnerId: string,
+  commissionRate: number,
+) {
+  const tiers = await tx.consignmentCommissionTier.count({ where: { partnerId, isActive: true } });
+  if (tiers > 0) return false;
+  await tx.consignmentCommissionTier.create({
+    data: {
+      partnerId,
+      name: DEFAULT_IMPORT_TIER_NAME,
+      minPrice: new Prisma.Decimal(0),
+      maxPrice: null,
+      commissionRate: new Prisma.Decimal(commissionRate),
+      sortOrder: 0,
+    },
+  });
+  return true;
+}
+
 async function importConsignmentPartners(
   tx: Prisma.TransactionClient,
   rows: Record<string, string>[],
@@ -98,6 +121,9 @@ async function importConsignmentPartners(
     const partner = existing
       ? await tx.consignmentPartner.update({ where: { id: existing.id }, data })
       : await tx.consignmentPartner.create({ data });
+    // Commission is worked out only from tiers. A partner with none gets one tier covering
+    // every price at the file's rate; partners that already have tiers are left as they are.
+    const addedDefaultTier = await ensureDefaultCommissionTier(tx, partner.id, data.defaultCommissionRate);
     // locationName adds that counter to the partner; a partner (chain) can have many.
     if (location) {
       if (location.consignmentPartnerId && location.consignmentPartnerId !== partner.id) {
@@ -117,7 +143,11 @@ async function importConsignmentPartners(
         action: existing ? "IMPORT_UPDATE" : "IMPORT_CREATE",
         entityType: "ConsignmentPartner",
         entityId: partner.id,
-        newValue: { name: partner.name, counter: location?.name ?? null },
+        newValue: {
+          name: partner.name,
+          counter: location?.name ?? null,
+          ...(addedDefaultTier ? { addedTier: { name: DEFAULT_IMPORT_TIER_NAME, commissionRate: data.defaultCommissionRate } } : {}),
+        },
       },
     });
   }

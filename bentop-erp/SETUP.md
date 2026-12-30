@@ -492,6 +492,8 @@ Rollback is the same as section 14. The two new tables are unused by older code.
 | `partnerName` | Optional, `CONSIGNMENT` only. The partner must already exist. A counter already with a different partner is refused. |
 | `supervisorEmails` | Optional; several separated by `;`. Each must be an active **SUPERVISOR** login. Supervisors are added, never removed. |
 
+**Partner import and commission.** The partner file's `defaultCommissionRate` becomes one **Standard** tier covering every selling price, for any partner that has no tiers yet (including one imported earlier without a tier). Partners that already have tiers keep them; change rates per partner on Consignment → Partners. A sales report whose selling price no tier covers is refused with a message saying which partner and price, and nothing is saved.
+
 Order: **1)** create the partners, **2)** create the supervisor logins, **3)** import the counters file. Always press **Validate** first: it lists every problem row and says how many counters would be created and updated. A file with any problem row imports nothing. A real import needs the `IMPORT` confirmation. Only admins and managers can import.
 
 **Office stock counts.** Admins, managers and staff can count any location (for example HQ Warehouse Kedah) at Inventory → **Count Stock**, using the same blind count screen promoters use. Requesting and approving counts stay admin-only (Inventory → Stock Counts), and the count records who submitted it.
