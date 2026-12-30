@@ -492,7 +492,9 @@ Rollback is the same as section 14. The two new tables are unused by older code.
 | `partnerName` | Optional, `CONSIGNMENT` only. The partner must already exist. A counter already with a different partner is refused. |
 | `supervisorEmails` | Optional; several separated by `;`. Each must be an active **SUPERVISOR** login. Supervisors are added, never removed. |
 
-**Partner import and commission.** The partner file's `defaultCommissionRate` becomes one **Standard** tier covering every selling price, for any partner that has no tiers yet (including one imported earlier without a tier). Partners that already have tiers keep them; change rates per partner on Consignment → Partners. A sales report whose selling price no tier covers is refused with a message saying which partner and price, and nothing is saved.
+**Partner import and commission.** Each partner has 5 commission tiers. For any partner in the partner file that has no tiers yet (including one imported earlier without tiers), the import creates **Standard**, covering every selling price at the file's `defaultCommissionRate` and switched on, plus **Tier 2–Tier 5**, switched off. Partners that already have tiers keep them. On Consignment → Partners each tier has an **Available** tick: a switched-off tier stays on the partner but is never used for commission. Fill in its range and rate, tick it, and adjust the others so prices don't overlap. At least one tier must stay available. A sales report whose selling price no available tier covers shows "No tier" on screen and is refused on save with a message naming the partner and price; nothing is saved.
+
+**Deploying this update** needs `npx prisma db push`: it adds `consignment_commission_tiers.isAvailable`, default true, so all existing tiers stay in use. Nothing is dropped.
 
 Order: **1)** create the partners, **2)** create the supervisor logins, **3)** import the counters file. Always press **Validate** first: it lists every problem row and says how many counters would be created and updated. A file with any problem row imports nothing. A real import needs the `IMPORT` confirmation. Only admins and managers can import.
 

@@ -51,6 +51,7 @@ export function buildPartnerWriteData(data: ConsignmentPartnerUpsertInput) {
         commissionRate: new Prisma.Decimal(tier.commissionRate),
         sortOrder: tier.sortOrder,
         isActive: true,
+        isAvailable: tier.isAvailable ?? true,
       })),
     },
     overrides: {

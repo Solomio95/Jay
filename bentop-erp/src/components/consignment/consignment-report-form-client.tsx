@@ -85,10 +85,17 @@ export function ConsignmentReportFormClient({
         const actualUnitPrice = Number(state?.actualUnitPrice) || 0;
         const remaining = item.quantityShipped - item.quantitySold - item.quantityReturned;
         const override = findOverride(item, overrides);
-        const commission =
-          quantitySold > 0
-            ? calculateCommission({ actualUnitPrice, quantitySold, tiers, override })
-            : null;
+        // A price no available tier covers would throw; show "No tier" instead of breaking the page.
+        // Saving is then refused by the server with a message saying how to fix it.
+        let commission: ReturnType<typeof calculateCommission> | null = null;
+        let noTier = false;
+        if (quantitySold > 0) {
+          try {
+            commission = calculateCommission({ actualUnitPrice, quantitySold, tiers, override });
+          } catch {
+            noTier = true;
+          }
+        }
 
         return {
           item,
@@ -97,7 +104,7 @@ export function ConsignmentReportFormClient({
           actualUnitPrice,
           remaining,
           over: quantitySold + quantityReturned > remaining,
-          tierName: commission?.tierName ?? override?.tierName ?? "-",
+          tierName: noTier ? "No tier" : (commission?.tierName ?? override?.tierName ?? "-"),
           commissionRate: commission?.commissionRate ?? override?.commissionRate ?? 0,
           grossAmount: commission?.grossAmount ?? 0,
           commissionAmount: commission?.commissionAmount ?? 0,

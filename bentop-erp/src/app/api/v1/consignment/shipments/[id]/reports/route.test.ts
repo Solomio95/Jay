@@ -29,7 +29,7 @@ describe("consignment shipment report route helpers", () => {
       where: { id: "partner-1", isActive: true },
       include: {
         commissionTiers: {
-          where: { isActive: true },
+          where: { isActive: true, isAvailable: true },
           orderBy: { sortOrder: "asc" },
         },
         overrides: {
@@ -153,7 +153,7 @@ describe("commission tier check before a sales report", () => {
   it("refuses a partner with no tiers, saying how to fix it", () => {
     const e = getCommissionTierValidationError("Megah", { actualUnitPrice: 60 }, [], false);
     assert.equal(e?.code, "NO_COMMISSION_TIER");
-    assert.match(e?.message ?? "", /Megah has no commission tiers yet.*Consignment → Partners/);
+    assert.match(e?.message ?? "", /Megah has no available commission tier.*switch on a tier on Consignment → Partners/);
   });
 
   it("refuses a price that falls between tiers", () => {
@@ -163,5 +163,18 @@ describe("commission tier check before a sales report", () => {
 
   it("an item override needs no tier", () => {
     assert.equal(getCommissionTierValidationError("Megah", { actualUnitPrice: 55 }, [], true), null);
+  });
+});
+
+describe("switched-off tiers", () => {
+  it("the partner setup form requires at least one available tier", async () => {
+    const { consignmentPartnerUpsertSchema } = await import("@/lib/validators/consignment");
+    const tier = (isAvailable: boolean) => ({ name: "T", minPrice: 0, maxPrice: null, commissionRate: 25, sortOrder: 1, isAvailable });
+    assert.equal(consignmentPartnerUpsertSchema.safeParse({ name: "P", tiers: [tier(true), tier(false)] }).success, true);
+    const r = consignmentPartnerUpsertSchema.safeParse({ name: "P", tiers: [tier(false), tier(false)] });
+    assert.equal(r.success, false);
+    assert.match(JSON.stringify(r.error?.issues), /At least one tier must be available/);
+    const old = consignmentPartnerUpsertSchema.parse({ name: "P", tiers: [{ name: "T", minPrice: 0, commissionRate: 25 }] });
+    assert.equal(old.tiers[0].isAvailable, true, "tiers sent without the flag stay available");
   });
 });

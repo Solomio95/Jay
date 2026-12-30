@@ -24,6 +24,8 @@ type TierForm = {
   maxPrice: string;
   commissionRate: string;
   sortOrder: number;
+  /** Switched-off tiers stay on the partner but aren't used for commission. */
+  isAvailable: boolean;
 };
 
 type OverrideForm = {
@@ -74,10 +76,17 @@ type Props = {
   canEdit: boolean;
 };
 
+/** Every partner has 5 tiers: one in use for every price, and 4 switched off until set up. */
 const DEFAULT_TIERS: TierForm[] = [
-  { name: "Super Best Buy", minPrice: "0", maxPrice: "49.90", commissionRate: "23", sortOrder: 1 },
-  { name: "Best Buy", minPrice: "50", maxPrice: "109", commissionRate: "25", sortOrder: 2 },
-  { name: "Normal", minPrice: "110", maxPrice: "", commissionRate: "32", sortOrder: 3 },
+  { name: "Standard", minPrice: "0", maxPrice: "", commissionRate: "25", sortOrder: 1, isAvailable: true },
+  ...[2, 3, 4, 5].map((n) => ({
+    name: `Tier ${n}`,
+    minPrice: "0",
+    maxPrice: "",
+    commissionRate: "0",
+    sortOrder: n,
+    isAvailable: false,
+  })),
 ];
 
 const EMPTY_OVERRIDE: OverrideForm = {
@@ -168,6 +177,7 @@ export function ConsignmentPartnerFormClient({
         maxPrice: tier.maxPrice ? Number(tier.maxPrice) : null,
         commissionRate: Number(tier.commissionRate),
         sortOrder: index + 1,
+        isAvailable: tier.isAvailable,
       })),
       overrides: form.overrides
         .filter((override) => override.tierName.trim() && override.commissionRate)
@@ -230,11 +240,18 @@ export function ConsignmentPartnerFormClient({
               </Badge>
             </div>
             <div className="mt-3 flex flex-wrap gap-1.5">
-              {partner.tiers.map((tier) => (
-                <Badge key={`${partner.id}-${tier.name}`} variant="secondary" className="text-xs">
-                  {tier.name} {tier.commissionRate}%
-                </Badge>
-              ))}
+              {partner.tiers
+                .filter((tier) => tier.isAvailable)
+                .map((tier) => (
+                  <Badge key={`${partner.id}-${tier.name}`} variant="secondary" className="text-xs">
+                    {tier.name} {tier.commissionRate}%
+                  </Badge>
+                ))}
+              {partner.tiers.some((tier) => !tier.isAvailable) && (
+                <span className="text-xs text-muted-foreground">
+                  +{partner.tiers.filter((tier) => !tier.isAvailable).length} off
+                </span>
+              )}
             </div>
           </button>
         ))}
@@ -322,7 +339,8 @@ export function ConsignmentPartnerFormClient({
             <div>
               <h3 className="text-sm font-semibold">Commission Tiers</h3>
               <p className="text-xs text-muted-foreground">
-                Actual selling price chooses the tier unless an item override exists.
+                Actual selling price chooses the tier unless an item override exists. Only tiers
+                marked available are used.
               </p>
             </div>
             <div className="overflow-x-auto rounded-lg border">
@@ -333,11 +351,12 @@ export function ConsignmentPartnerFormClient({
                     <th className="px-3 py-2 text-right">Min RM</th>
                     <th className="px-3 py-2 text-right">Max RM</th>
                     <th className="px-3 py-2 text-right">Rate %</th>
+                    <th className="px-3 py-2 text-center">Available</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
                   {form.tiers.map((tier, index) => (
-                    <tr key={`${tier.name}-${index}`}>
+                    <tr key={`tier-${index}`} className={tier.isAvailable ? "" : "bg-muted/30 text-muted-foreground"}>
                       <td className="px-3 py-2">
                         <Input
                           value={tier.name}
@@ -377,6 +396,16 @@ export function ConsignmentPartnerFormClient({
                           onChange={(event) =>
                             updateTier(index, { commissionRate: event.target.value })
                           }
+                        />
+                      </td>
+                      <td className="px-3 py-2 text-center">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 accent-primary"
+                          aria-label={`${tier.name || `Tier ${index + 1}`} available`}
+                          checked={tier.isAvailable}
+                          disabled={!canEdit}
+                          onChange={(event) => updateTier(index, { isAvailable: event.target.checked })}
                         />
                       </td>
                     </tr>

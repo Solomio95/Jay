@@ -75,8 +75,22 @@ export async function POST(request: NextRequest) {
 }
 
 const DEFAULT_IMPORT_TIER_NAME = "Standard";
+/** Every partner gets 5 tiers: "Standard" in use, and 4 switched off until their ranges and rates are set. */
+export const IMPORT_TIER_COUNT = 5;
 
-/** Adds one all-prices tier when the partner has no active tiers. Returns whether it added one. */
+export function defaultImportTiers(partnerId: string, commissionRate: number) {
+  return Array.from({ length: IMPORT_TIER_COUNT }, (_, i) => ({
+    partnerId,
+    name: i === 0 ? DEFAULT_IMPORT_TIER_NAME : `Tier ${i + 1}`,
+    minPrice: new Prisma.Decimal(0),
+    maxPrice: null,
+    commissionRate: new Prisma.Decimal(i === 0 ? commissionRate : 0),
+    sortOrder: i + 1,
+    isAvailable: i === 0,
+  }));
+}
+
+/** Adds the 5 default tiers when the partner has no active tiers. Returns whether it added them. */
 export async function ensureDefaultCommissionTier(
   tx: Pick<Prisma.TransactionClient, "consignmentCommissionTier">,
   partnerId: string,
@@ -84,16 +98,7 @@ export async function ensureDefaultCommissionTier(
 ) {
   const tiers = await tx.consignmentCommissionTier.count({ where: { partnerId, isActive: true } });
   if (tiers > 0) return false;
-  await tx.consignmentCommissionTier.create({
-    data: {
-      partnerId,
-      name: DEFAULT_IMPORT_TIER_NAME,
-      minPrice: new Prisma.Decimal(0),
-      maxPrice: null,
-      commissionRate: new Prisma.Decimal(commissionRate),
-      sortOrder: 0,
-    },
-  });
+  await tx.consignmentCommissionTier.createMany({ data: defaultImportTiers(partnerId, commissionRate) });
   return true;
 }
 
@@ -121,8 +126,8 @@ async function importConsignmentPartners(
     const partner = existing
       ? await tx.consignmentPartner.update({ where: { id: existing.id }, data })
       : await tx.consignmentPartner.create({ data });
-    // Commission is worked out only from tiers. A partner with none gets one tier covering
-    // every price at the file's rate; partners that already have tiers are left as they are.
+    // Commission is worked out only from tiers. A partner with none gets 5: "Standard" for every
+    // price at the file's rate, plus 4 switched off. Partners that already have tiers keep them.
     const addedDefaultTier = await ensureDefaultCommissionTier(tx, partner.id, data.defaultCommissionRate);
     // locationName adds that counter to the partner; a partner (chain) can have many.
     if (location) {
@@ -146,7 +151,9 @@ async function importConsignmentPartners(
         newValue: {
           name: partner.name,
           counter: location?.name ?? null,
-          ...(addedDefaultTier ? { addedTier: { name: DEFAULT_IMPORT_TIER_NAME, commissionRate: data.defaultCommissionRate } } : {}),
+          ...(addedDefaultTier
+            ? { addedTiers: { inUse: { name: DEFAULT_IMPORT_TIER_NAME, commissionRate: data.defaultCommissionRate }, switchedOff: IMPORT_TIER_COUNT - 1 } }
+            : {}),
         },
       },
     });

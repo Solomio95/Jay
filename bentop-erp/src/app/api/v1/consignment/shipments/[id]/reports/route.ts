@@ -82,7 +82,7 @@ export function buildActivePartnerCommissionArgs(partnerId: string, now = new Da
     where: { id: partnerId, isActive: true },
     include: {
       commissionTiers: {
-        where: { isActive: true },
+        where: { isActive: true, isAvailable: true },
         orderBy: { sortOrder: "asc" },
       },
       overrides: {
@@ -134,8 +134,8 @@ export function getCommissionTierValidationError(
   return {
     code: "NO_COMMISSION_TIER",
     message: tiers.length
-      ? `${partnerName} has no commission tier for a selling price of RM ${price.toFixed(2)}. Add or widen a tier on Consignment → Partners, then try again.`
-      : `${partnerName} has no commission tiers yet, so commission can't be worked out. Add a tier on Consignment → Partners, then try again.`,
+      ? `${partnerName} has no commission tier for a selling price of RM ${price.toFixed(2)}. Add, widen or switch on a tier on Consignment → Partners, then try again.`
+      : `${partnerName} has no available commission tier, so commission can't be worked out. Add or switch on a tier on Consignment → Partners, then try again.`,
   };
 }
 
