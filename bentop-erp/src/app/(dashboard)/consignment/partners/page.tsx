@@ -163,6 +163,7 @@ export default async function ConsignmentPartnersPage() {
                 maxPrice: tier.maxPrice === null ? "" : Number(tier.maxPrice).toString(),
                 commissionRate: Number(tier.commissionRate).toString(),
                 sortOrder: tier.sortOrder,
+                isAvailable: tier.isAvailable,
               })),
               overrides: partner.overrides.map((override) => ({
                 productId: override.productId ?? "",

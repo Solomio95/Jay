@@ -61,6 +61,8 @@ export const consignmentCommissionTierSchema = z.object({
   maxPrice: z.number().nonnegative("Maximum price cannot be negative").nullable().default(null),
   commissionRate: z.number().min(0).max(100),
   sortOrder: z.number().int().default(0),
+  /** A switched-off tier stays on the partner but isn't used for commission. */
+  isAvailable: z.boolean().default(true),
 });
 
 export const consignmentCommissionOverrideSchema = z
@@ -85,7 +87,10 @@ export const consignmentPartnerUpsertSchema = z.object({
   locationIds: z.array(z.string().min(1)).max(500).optional(),
   locationId: z.string().min(1).optional().nullable(),
   paymentTermsDays: z.number().int().nonnegative().optional().nullable(),
-  tiers: z.array(consignmentCommissionTierSchema).min(1, "At least one tier is required"),
+  tiers: z
+    .array(consignmentCommissionTierSchema)
+    .min(1, "At least one tier is required")
+    .refine((tiers) => tiers.some((tier) => tier.isAvailable !== false), "At least one tier must be available"),
   overrides: z.array(consignmentCommissionOverrideSchema).default([]),
 });
 

@@ -18,7 +18,7 @@ export default async function NewConsignmentReportPage({
     include: {
       partner: {
         include: {
-          commissionTiers: { where: { isActive: true }, orderBy: { sortOrder: "asc" } },
+          commissionTiers: { where: { isActive: true, isAvailable: true }, orderBy: { sortOrder: "asc" } },
           overrides: { where: { isActive: true } },
         },
       },
